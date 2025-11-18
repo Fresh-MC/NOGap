@@ -56,6 +56,8 @@ pub struct Policy {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chmod_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub forbidden_permissions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub post_reboot_required: Option<bool>,
@@ -92,6 +94,7 @@ impl Default for Policy {
             set_type: None,
             remediate_params: None,
             chmod_mode: None,
+            forbidden_permissions: None,
             reference: None,
             post_reboot_required: None,
         }

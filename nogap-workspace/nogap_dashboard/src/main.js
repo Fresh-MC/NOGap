@@ -471,6 +471,9 @@ function openReportPreviewModal(htmlPath) {
     reportModal.style.display = "block";
     if (exportPdfBtn) {
       exportPdfBtn.disabled = false;
+      // Reset button text and handler to default PDF export
+      exportPdfBtn.textContent = "🖨️ Export as PDF";
+      exportPdfBtn.onclick = exportReportToPdf;
     }
   }
 }
@@ -534,40 +537,115 @@ async function generateReport() {
   showLoading(false);
 }
 
+/**
+ * Export report as PDF using synchronous popup window approach.
+ * 
+ * KEY ANTI-POPUP-BLOCKING STRATEGY:
+ * - Open a blank popup window SYNCHRONOUSLY on user click (before any async work)
+ * - This satisfies browser security requirements: window.open() must happen
+ *   within the same call stack as the user's click event
+ * - After backend returns HTML path, navigate the already-open window to the file
+ * - This prevents "popup blocked" warnings that occur when window.open() 
+ *   is called after an await/Promise resolution
+ * 
+ * Browser popup blockers allow window.open() only when:
+ * 1. Called directly from user interaction (click, keypress)
+ * 2. Called synchronously (not after async operations)
+ * 
+ * This implementation opens the window FIRST, then does async backend work.
+ */
 async function exportReportToPdf() {
   if (!currentReportPath) {
     showNotification("No report available to export", "warning");
     return;
   }
 
+  // CRITICAL: Open blank popup window SYNCHRONOUSLY before any async work
+  // This must happen in the same call stack as the user's button click
+  // to avoid popup blockers
+  const printWindow = window.open('', '_blank');
+  
+  if (!printWindow) {
+    showNotification("Popup blocked. Please allow popups for this app.", "warning");
+    return;
+  }
+
+  // Show loading indicator while preparing PDF
   showLoading(true);
+  
   try {
-    // Call backend to prepare PDF export
+    // Now perform the async backend call - the window is already open
     const htmlPath = await invoke("export_pdf", {
       htmlPath: currentReportPath
     });
 
-    // Open the HTML in a new window for user to print to PDF
-    // This uses the browser's native print-to-PDF functionality
+    // Convert backend path to file:// URL format
     const fileUrl = htmlPath.startsWith('file://') ? htmlPath : `file://${htmlPath}`;
     
-    // Create a hidden window and trigger print dialog
-    const printWindow = window.open(fileUrl, '_blank');
-    if (printWindow) {
-      printWindow.addEventListener('load', () => {
-        setTimeout(() => {
+    // Navigate the previously opened blank window to the report HTML
+    printWindow.location.href = fileUrl;
+    
+    // Show user notification
+    showNotification("Opening print dialog... Please wait.", "info");
+    
+    // Auto-trigger print dialog after window loads
+    printWindow.addEventListener('load', () => {
+      setTimeout(() => {
+        try {
+          printWindow.focus();
           printWindow.print();
-        }, 500);
-      });
-      showNotification("Opening print dialog for PDF export...", "success");
-    } else {
-      showNotification("Please allow popups to export PDF", "warning");
-    }
+          showNotification("Print dialog opened. Select 'Save as PDF' as your printer.", "success");
+        } catch (err) {
+          console.error("Failed to trigger print:", err);
+          showNotification("Window opened. Use Ctrl+P to print and save as PDF.", "info");
+        }
+      }, 300); // Small delay to ensure content is fully rendered
+    });
+    
   } catch (error) {
+    // If backend call fails, close the blank window
+    try {
+      printWindow.close();
+    } catch (_) {
+      // Ignore close errors
+    }
+    
     showNotification(`Failed to export PDF: ${error}`, "error");
     console.error("Error exporting PDF:", error);
   }
+  
   showLoading(false);
+}
+
+// Helper function to show report in modal with print instructions
+function showReportInModalForPrinting(fileUrl) {
+  // Update the report preview iframe
+  if (reportPreviewFrame) {
+    reportPreviewFrame.src = fileUrl;
+  }
+  
+  // Show the report modal
+  if (reportModal) {
+    reportModal.style.display = "block";
+  }
+  
+  // Add print button functionality
+  if (exportPdfBtn) {
+    exportPdfBtn.textContent = "🖨️ Print This Report";
+    exportPdfBtn.onclick = function() {
+      if (reportPreviewFrame && reportPreviewFrame.contentWindow) {
+        try {
+          reportPreviewFrame.contentWindow.focus();
+          reportPreviewFrame.contentWindow.print();
+          showNotification("Print dialog opened. Select 'Save as PDF' as your printer.", "success");
+        } catch (err) {
+          showNotification("Unable to print. Please use Ctrl+P on the report window.", "warning");
+        }
+      }
+    };
+  }
+  
+  showNotification("Report opened. Click the Print button below and select 'Save as PDF'.", "info");
 }
 
 async function exportCsvReport() {
@@ -586,7 +664,10 @@ async function exportCsvReport() {
       return {
         policy_id: audit.policy_id,
         title: policy ? policy.title : audit.policy_id,
-        status: audit.compliant ? "pass" : "fail"
+        platform: policy ? policy.platform : 'unknown',
+        severity: policy ? policy.severity : 'unknown',
+        status: audit.compliant ? "PASS" : "FAIL",
+        message: audit.message || ''
       };
     });
 
@@ -595,27 +676,29 @@ async function exportCsvReport() {
 
     // Get current timestamp
     const timestamp = new Date().toISOString();
+    const formattedDate = new Date().toLocaleString();
 
-    // Call backend to generate CSV report
-    const csvPath = await invoke("generate_csv_report", {
-      policies: policyReports,
-      total,
-      pass,
-      fail,
-      timestamp
-    });
-
-    // Download the CSV file using browser API
-    const fileUrl = csvPath.startsWith('file://') ? csvPath : `file://${csvPath}`;
+    // Generate CSV content directly
+    const csvLines = [
+      '# NoGap Security Audit Report',
+      `# Generated: ${formattedDate}`,
+      `# Total Policies: ${total}`,
+      `# Passed: ${pass}`,
+      `# Failed: ${fail}`,
+      `# Compliance Rate: ${total > 0 ? ((pass / total) * 100).toFixed(1) : 0}%`,
+      '',
+      'Policy ID,Title,Platform,Severity,Status,Message',
+      ...policyReports.map(p => 
+        `"${p.policy_id}","${p.title.replace(/"/g, '""')}","${p.platform}","${p.severity}","${p.status}","${p.message.replace(/"/g, '""')}"`
+      )
+    ];
     
-    // Fetch the file as a blob
-    const response = await fetch(fileUrl);
-    const blob = await response.blob();
+    const csvContent = csvLines.join('\n');
     
-    // Create object URL for download
+    // Create blob and download
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const objectUrl = URL.createObjectURL(blob);
     
-    // Create temporary anchor element and trigger download
     const a = document.createElement('a');
     a.href = objectUrl;
     a.download = `nogap_report_${timestamp.replace(/[:.\-]/g, '_')}.csv`;
@@ -623,7 +706,6 @@ async function exportCsvReport() {
     a.click();
     document.body.removeChild(a);
     
-    // Clean up object URL
     URL.revokeObjectURL(objectUrl);
     
     showNotification("CSV report downloaded successfully", "success");

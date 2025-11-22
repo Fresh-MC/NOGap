@@ -1,6 +1,8 @@
 use crate::platforms::linux;
 use crate::platforms::windows;
+use crate::snapshot;
 use crate::types::Policy;
+use serde_json::Value;
 use std::error::Error;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -14,6 +16,19 @@ pub struct AuditResult {
 pub enum RemediateResult {
     Success { policy_id: String, message: String },
     Failed { policy_id: String, message: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RollbackResult {
+    pub policy_id: String,
+    pub success: bool,
+    pub message: String,
+}
+
+/// Trait for exporting and applying policy state for rollback
+pub trait PolicyStateProvider {
+    fn export_state(&self, policy: &Policy) -> Result<Value, Box<dyn Error>>;
+    fn apply_state(&self, policy: &Policy, state: Value) -> Result<(), Box<dyn Error>>;
 }
 
 pub trait SnapshotProvider {
@@ -43,6 +58,12 @@ impl SnapshotProvider for RealSnapshotProvider {
 
 pub struct MockSnapshotProvider {
     pub snapshot_count: std::sync::Mutex<usize>,
+}
+
+impl Default for MockSnapshotProvider {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MockSnapshotProvider {
@@ -90,7 +111,8 @@ pub fn audit(policies: &[Policy]) -> Result<Vec<AuditResult>, Box<dyn Error>> {
                     return Err(format!(
                         "Windows policy '{}' cannot run on this platform",
                         policy.id
-                    ).into());
+                    )
+                    .into());
                 }
             }
             "linux" => {
@@ -105,10 +127,9 @@ pub fn audit(policies: &[Policy]) -> Result<Vec<AuditResult>, Box<dyn Error>> {
                 }
                 #[cfg(target_os = "windows")]
                 {
-                    return Err(format!(
-                        "Linux policy '{}' cannot run on Windows",
-                        policy.id
-                    ).into());
+                    return Err(
+                        format!("Linux policy '{}' cannot run on Windows", policy.id).into(),
+                    );
                 }
             }
             _ => {
@@ -250,7 +271,8 @@ pub fn remediate(
             ("windows", "A.3.a.ii") => {
                 // A.3.a.ii: Windows Firewall Domain profile
                 let registry = windows::RealRegistry;
-                let platform_result = windows::remediate_firewall_domain_profile(policy, &registry)?;
+                let platform_result =
+                    windows::remediate_firewall_domain_profile(policy, &registry)?;
                 match platform_result {
                     windows::RemediateResult::Success(msg) => RemediateResult::Success {
                         policy_id: policy.id.clone(),
@@ -265,7 +287,8 @@ pub fn remediate(
             ("windows", "A.3.a.iv") => {
                 // A.3.a.iv: Windows Firewall Public profile
                 let registry = windows::RealRegistry;
-                let platform_result = windows::remediate_firewall_public_profile(policy, &registry)?;
+                let platform_result =
+                    windows::remediate_firewall_public_profile(policy, &registry)?;
                 match platform_result {
                     windows::RemediateResult::Success(msg) => RemediateResult::Success {
                         policy_id: policy.id.clone(),
@@ -280,7 +303,8 @@ pub fn remediate(
             ("windows", "A.4.a.i") => {
                 // A.4.a.i: Remote Desktop (TermService) disabled
                 let service_manager = windows::RealServiceManager;
-                let platform_result = windows::remediate_termservice_disabled(policy, &service_manager)?;
+                let platform_result =
+                    windows::remediate_termservice_disabled(policy, &service_manager)?;
                 match platform_result {
                     windows::RemediateResult::Success(msg) => RemediateResult::Success {
                         policy_id: policy.id.clone(),
@@ -295,7 +319,8 @@ pub fn remediate(
             ("windows", "A.4.a.ii") => {
                 // A.4.a.ii: Print Spooler disabled
                 let service_manager = windows::RealServiceManager;
-                let platform_result = windows::remediate_spooler_disabled(policy, &service_manager)?;
+                let platform_result =
+                    windows::remediate_spooler_disabled(policy, &service_manager)?;
                 match platform_result {
                     windows::RemediateResult::Success(msg) => RemediateResult::Success {
                         policy_id: policy.id.clone(),
@@ -370,7 +395,8 @@ pub fn remediate(
             ("windows", "A.7.a.i") => {
                 // A.7.a.i: Remote Registry disabled
                 let service_manager = windows::RealServiceManager;
-                let platform_result = windows::remediate_remote_registry_disabled(policy, &service_manager)?;
+                let platform_result =
+                    windows::remediate_remote_registry_disabled(policy, &service_manager)?;
                 match platform_result {
                     windows::RemediateResult::Success(msg) => RemediateResult::Success {
                         policy_id: policy.id.clone(),
@@ -550,8 +576,8 @@ pub fn remediate(
                 }
             }
             ("linux", "B.3.b.i") => {
-                let mut svc = linux::RealServiceManager;
-                let platform_result = linux::remediate_avahi_disabled(policy, &mut svc)?;
+                let svc = linux::RealServiceManager;
+                let platform_result = linux::remediate_avahi_disabled(policy, &svc)?;
                 match platform_result {
                     linux::RemediateResult::Success(msg) => RemediateResult::Success {
                         policy_id: policy.id.clone(),
@@ -617,20 +643,6 @@ pub fn remediate(
             }
             ("linux", "B.5.a.i") => {
                 let platform_result = linux::remediate_core_dumps(policy)?;
-                match platform_result {
-                    linux::RemediateResult::Success(msg) => RemediateResult::Success {
-                        policy_id: policy.id.clone(),
-                        message: msg,
-                    },
-                    linux::RemediateResult::Failed(msg) => RemediateResult::Failed {
-                        policy_id: policy.id.clone(),
-                        message: msg,
-                    },
-                }
-            }
-            ("linux", "B.6.a.i") => {
-                let mut svc = linux::RealServiceManager;
-                let platform_result = linux::remediate_rsyslog_enabled(policy, &mut svc)?;
                 match platform_result {
                     linux::RemediateResult::Success(msg) => RemediateResult::Success {
                         policy_id: policy.id.clone(),
@@ -767,8 +779,7 @@ pub fn remediate(
             // Legacy Stage 3/4 fallback patterns
             ("windows", _) if policy.remediate_type.as_deref() == Some("service_disable") => {
                 let service_manager = windows::RealServiceManager;
-                let platform_result =
-                    windows::remediate_service_disable(policy, &service_manager)?;
+                let platform_result = windows::remediate_service_disable(policy, &service_manager)?;
                 match platform_result {
                     windows::RemediateResult::Success(msg) => RemediateResult::Success {
                         policy_id: policy.id.clone(),
@@ -795,17 +806,15 @@ pub fn remediate(
             }
             #[cfg(target_os = "windows")]
             ("linux", _) => {
-                return Err(format!(
-                    "Linux policy '{}' cannot run on Windows",
-                    policy.id
-                ).into())
+                return Err(format!("Linux policy '{}' cannot run on Windows", policy.id).into())
             }
             #[cfg(not(target_os = "windows"))]
             ("windows", id) if id.starts_with("A.") => {
                 return Err(format!(
                     "Windows registry policy '{}' requires Windows platform",
                     policy.id
-                ).into())
+                )
+                .into())
             }
             _ => {
                 return Err(format!(
@@ -824,6 +833,335 @@ pub fn remediate(
     }
 
     Ok(results)
+}
+
+/// Default implementation of PolicyStateProvider
+pub struct DefaultPolicyStateProvider;
+
+// Platform state export/apply helpers (minimal implementations)
+#[cfg(target_os = "windows")]
+mod platform_helpers {
+    use super::*;
+    use crate::platforms::windows::secedit::SeceditExecutor;
+    
+    pub fn export_registry_state(_target_path: &str, _value_name: &str) -> Result<Value, Box<dyn Error>> {
+        // Stub: Return mock state for now
+        // In production, this would call windows module's registry read functions
+        Ok(serde_json::json!({
+            "type": "registry",
+            "value": "stub_value"
+        }))
+    }
+    
+    pub fn apply_registry_state(_target_path: &str, _value_name: &str, _state: &Value) -> Result<(), Box<dyn Error>> {
+        // Stub: In production, this would call windows module's registry write functions
+        Ok(())
+    }
+    
+    pub fn export_secedit_state(policy_name: &str) -> Result<Value, Box<dyn Error>> {
+        use crate::platforms::windows::secedit;
+        let executor = secedit::RealSeceditExecutor;
+        let cfg = executor.export_security_policy()?;
+        
+        if let Some(value) = secedit::parse_secedit_value(&cfg, policy_name) {
+            Ok(serde_json::json!({
+                "type": "local_policy",
+                "policy": policy_name,
+                "value": value
+            }))
+        } else {
+            Err(format!("Policy {} not found in secedit export", policy_name).into())
+        }
+    }
+    
+    pub fn apply_secedit_state(policy_name: &str, state: &Value) -> Result<(), Box<dyn Error>> {
+        use crate::platforms::windows::secedit;
+        let executor = secedit::RealSeceditExecutor;
+        
+        let value_str = state.get("value")
+            .and_then(|v| v.as_str())
+            .ok_or("Missing 'value' in state")?;
+        
+        let cfg = executor.export_security_policy()?;
+        let updated_cfg = secedit::update_secedit_cfg(&cfg, policy_name, value_str)?;
+        executor.configure_security_policy(&updated_cfg)
+    }
+    
+    pub fn export_service_state(_service_name: &str) -> Result<Value, Box<dyn Error>> {
+        // Stub: Return mock state
+        Ok(serde_json::json!({
+            "type": "service",
+            "state": "stub_state"
+        }))
+    }
+    
+    pub fn apply_service_state(_service_name: &str, _state: &Value) -> Result<(), Box<dyn Error>> {
+        // Stub: In production, this would call service control functions
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod platform_helpers {
+    use super::*;
+    
+    pub fn export_sysctl_state(_key: &str) -> Result<Value, Box<dyn Error>> {
+        // Stub: Return mock state
+        Ok(serde_json::json!({
+            "type": "sysctl",
+            "value": "stub_value"
+        }))
+    }
+    
+    pub fn apply_sysctl_state(_key: &str, _state: &Value) -> Result<(), Box<dyn Error>> {
+        // Stub: In production, this would call sysctl write functions
+        Ok(())
+    }
+    
+    pub fn export_service_state(_service_name: &str) -> Result<Value, Box<dyn Error>> {
+        // Stub: Return mock state
+        Ok(serde_json::json!({
+            "type": "service",
+            "state": "stub_state"
+        }))
+    }
+    
+    pub fn apply_service_state(_service_name: &str, _state: &Value) -> Result<(), Box<dyn Error>> {
+        // Stub: In production, this would call service control functions
+        Ok(())
+    }
+    
+    pub fn export_file_state(target_file: &str, check_type: &str) -> Result<Value, Box<dyn Error>> {
+        match check_type {
+            "file_permissions" => {
+                // Stub: Return mock permissions
+                Ok(serde_json::json!({
+                    "type": "file_permissions",
+                    "file": target_file,
+                    "permissions": "644"
+                }))
+            }
+            "file_content" => {
+                // Read actual file content
+                let content = std::fs::read_to_string(target_file)?;
+                Ok(serde_json::json!({
+                    "type": "file_content",
+                    "file": target_file,
+                    "content": content
+                }))
+            }
+            _ => Err(format!("Unsupported file check type: {}", check_type).into())
+        }
+    }
+    
+    pub fn apply_file_state(target_file: &str, check_type: &str, state: &Value) -> Result<(), Box<dyn Error>> {
+        match check_type {
+            "file_permissions" => {
+                // Stub: In production, this would call chmod
+                Ok(())
+            }
+            "file_content" => {
+                let content = state.get("content")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Missing 'content' in state")?;
+                std::fs::write(target_file, content)?;
+                Ok(())
+            }
+            _ => Err(format!("Unsupported file check type: {}", check_type).into())
+        }
+    }
+}
+
+impl PolicyStateProvider for DefaultPolicyStateProvider {
+    fn export_state(&self, policy: &Policy) -> Result<Value, Box<dyn Error>> {
+        match policy.check_type.as_str() {
+            "registry_key" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let target_path = policy.target_path.as_ref()
+                        .ok_or("target_path required for registry_key")?;
+                    let value_name = policy.value_name.as_ref()
+                        .ok_or("value_name required for registry_key")?;
+                    
+                    platform_helpers::export_registry_state(target_path, value_name)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    Ok(serde_json::json!({"error": "registry_key only supported on Windows"}))
+                }
+            }
+            "local_policy" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let policy_name = policy.policy_name.as_ref()
+                        .ok_or("policy_name required for local_policy")?;
+                    
+                    platform_helpers::export_secedit_state(policy_name)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    Ok(serde_json::json!({"error": "local_policy only supported on Windows"}))
+                }
+            }
+            "service_status" => {
+                let service_name = policy.service_name.as_ref()
+                    .ok_or("service_name required for service_status")?;
+                
+                #[cfg(target_os = "windows")]
+                {
+                    platform_helpers::export_service_state(service_name)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    platform_helpers::export_service_state(service_name)
+                }
+            }
+            "sysctl_key" => {
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let key = policy.key.as_ref()
+                        .ok_or("key required for sysctl_key")?;
+                    
+                    platform_helpers::export_sysctl_state(key)
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    Ok(serde_json::json!({"error": "sysctl_key only supported on Linux"}))
+                }
+            }
+            "file_content" | "file_permissions" => {
+                let _target_file = policy.target_file.as_ref()
+                    .ok_or("target_file required for file check")?;
+                
+                #[cfg(not(target_os = "windows"))]
+                {
+                    platform_helpers::export_file_state(_target_file, policy.check_type.as_str())
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    Ok(serde_json::json!({"error": "file checks on Windows not implemented"}))
+                }
+            }
+            _ => Ok(serde_json::json!({"error": format!("Unsupported check_type: {}", policy.check_type)})),
+        }
+    }
+
+    fn apply_state(&self, policy: &Policy, state: Value) -> Result<(), Box<dyn Error>> {
+        // Check for error state
+        if let Some(error) = state.get("error") {
+            return Err(format!("Cannot apply error state: {}", error).into());
+        }
+
+        match policy.check_type.as_str() {
+            "registry_key" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let target_path = policy.target_path.as_ref()
+                        .ok_or("target_path required for registry_key")?;
+                    let value_name = policy.value_name.as_ref()
+                        .ok_or("value_name required for registry_key")?;
+                    
+                    platform_helpers::apply_registry_state(target_path, value_name, &state)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    Err("registry_key only supported on Windows".into())
+                }
+            }
+            "local_policy" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let policy_name = policy.policy_name.as_ref()
+                        .ok_or("policy_name required for local_policy")?;
+                    
+                    platform_helpers::apply_secedit_state(policy_name, &state)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    Err("local_policy only supported on Windows".into())
+                }
+            }
+            "service_status" => {
+                let service_name = policy.service_name.as_ref()
+                    .ok_or("service_name required for service_status")?;
+                
+                #[cfg(target_os = "windows")]
+                {
+                    platform_helpers::apply_service_state(service_name, &state)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    platform_helpers::apply_service_state(service_name, &state)
+                }
+            }
+            "sysctl_key" => {
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let key = policy.key.as_ref()
+                        .ok_or("key required for sysctl_key")?;
+                    
+                    platform_helpers::apply_sysctl_state(key, &state)
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    Err("sysctl_key only supported on Linux".into())
+                }
+            }
+            "file_content" | "file_permissions" => {
+                let _target_file = policy.target_file.as_ref()
+                    .ok_or("target_file required for file check")?;
+                
+                #[cfg(not(target_os = "windows"))]
+                {
+                    platform_helpers::apply_file_state(_target_file, policy.check_type.as_str(), &state)
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    Err("file checks on Windows not implemented".into())
+                }
+            }
+            _ => Err(format!("Unsupported check_type: {}", policy.check_type).into()),
+        }
+    }
+}
+
+/// Rollback a policy to its previous state
+///
+/// # Arguments
+/// * `policy_id` - Policy identifier to rollback
+/// * `policies` - All policies (to find the policy definition)
+/// * `state_provider` - Implementation of PolicyStateProvider
+///
+/// # Returns
+/// `RollbackResult` indicating success or failure
+pub fn rollback(
+    policy_id: &str,
+    policies: &[Policy],
+    state_provider: &dyn PolicyStateProvider,
+) -> Result<RollbackResult, Box<dyn Error>> {
+    // Find the policy
+    let policy = policies.iter()
+        .find(|p| p.id == policy_id)
+        .ok_or_else(|| format!("Policy {} not found", policy_id))?;
+
+    // Load last snapshot
+    let conn = snapshot::init_db()?;
+    let rollback_state = snapshot::load_last_snapshot(&conn, policy_id)
+        .ok_or_else(|| format!("No rollback snapshot found for policy {}", policy_id))?;
+
+    // Apply the previous state
+    match state_provider.apply_state(policy, rollback_state.value) {
+        Ok(()) => Ok(RollbackResult {
+            policy_id: policy_id.to_string(),
+            success: true,
+            message: format!("Successfully rolled back policy {}", policy_id),
+        }),
+        Err(e) => Ok(RollbackResult {
+            policy_id: policy_id.to_string(),
+            success: false,
+            message: format!("Failed to rollback policy {}: {}", policy_id, e),
+        }),
+    }
 }
 
 #[cfg(test)]

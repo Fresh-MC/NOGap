@@ -60,6 +60,20 @@
   post_reboot_required: false
   reference: "Annexure A Page 1, Item 1.a.iv"
 
+- id: "A.1.a.v"
+  title: "Store passwords using reversible encryption"
+  description: "Ensure passwords are not stored using reversible encryption"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "ClearTextPassword"
+  expected_state: "0"
+  remediate_type: "local_policy_set"
+  set_value: "0"
+  post_reboot_required: false
+  reference: "Annexure A Page 1, Item 1.a.v"
+
 - id: "A.1.b.i"
   title: "Enforce password history"
   description: "Ensure password history remembers at least 24 passwords"
@@ -75,6 +89,22 @@
   set_value: 24
   post_reboot_required: false
   reference: "Annexure A Page 2, Item 1.b.i"
+
+- id: "A.1.b.ii"
+  title: "Enforce password history on all domain users"
+  description: "Ensure password history is enforced across the domain"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "PasswordHistorySize"
+  expected_state:
+    operator: "gte"
+    value: 24
+  remediate_type: "local_policy_set"
+  set_value: 24
+  post_reboot_required: false
+  reference: "Annexure A Page 2, Item 1.b.ii"
 
 - id: "A.2.a.i"
   title: "Disable Guest account"
@@ -108,6 +138,24 @@
   post_reboot_required: false
   reference: "Annexure A Page 3, Item 2.a.ii"
 
+- id: "A.2.a.iii"
+  title: "Rename Guest account"
+  description: "Ensure default Guest account is renamed"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+  value_name: "DefaultGuestName"
+  expected_state:
+    operator: "ne"
+    value: "Guest"
+  remediate_type: "registry_set"
+  set_value: "WinGuest"
+  set_type: "STRING"
+  post_reboot_required: false
+  reference: "Annexure A Page 3, Item 2.a.iii"
+
 - id: "A.2.b.i"
   title: "Set account lockout threshold"
   description: "Ensure account lockout threshold is 5 invalid attempts or fewer"
@@ -139,6 +187,36 @@
   set_value: 15
   post_reboot_required: false
   reference: "Annexure A Page 3, Item 2.b.ii"
+
+- id: "A.2.b.iii"
+  title: "Reset account lockout counter"
+  description: "Ensure account lockout counter reset time is at least 15 minutes"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "ResetLockoutCount"
+  expected_state:
+    operator: "gte"
+    value: 15
+  remediate_type: "local_policy_set"
+  set_value: 15
+  post_reboot_required: false
+  reference: "Annexure A Page 3, Item 2.b.iii"
+
+- id: "A.2.c.i"
+  title: "Limit local account use of blank passwords"
+  description: "Ensure local accounts with blank passwords cannot be used remotely"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "LimitBlankPasswordUse"
+  expected_state: "1"
+  remediate_type: "local_policy_set"
+  set_value: "1"
+  post_reboot_required: false
+  reference: "Annexure A Page 3, Item 2.c.i"
 
 - id: "A.3.a.i"
   title: "Disable SMBv1 protocol"
@@ -212,167 +290,131 @@
   post_reboot_required: false
   reference: "Annexure A Page 4, Item 3.a.iv"
 
-- id: "A.4.a.i"
-  title: "Disable Remote Desktop Services"
-  description: "Ensure Remote Desktop Services is disabled when not required"
+- id: "A.3.b.i"
+  title: "Configure network access to shares and pipes"
+  description: "Ensure network access to named pipes and shares is restricted"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanManServer\\Parameters"
+  value_name: "RestrictNullSessAccess"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 4, Item 3.b.i"
+
+- id: "A.3.b.ii"
+  title: "Disable LLMNR protocol"
+  description: "Ensure Link-Local Multicast Name Resolution (LLMNR) is disabled"
   platform: "windows"
   severity: "medium"
   reversible: true
-  check_type: "service_status"
-  service_name: "TermService"
-  expected_state: "stopped_disabled"
-  remediate_type: "service_disable"
-  remediate_params:
-    stop: true
-    disable: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient"
+  value_name: "EnableMulticast"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
   post_reboot_required: false
-  reference: "Annexure A Page 5, Item 4.a.i"
+  reference: "Annexure A Page 4, Item 3.b.ii"
+
+- id: "A.3.c.i"
+  title: "Disable NetBIOS over TCP/IP"
+  description: "Ensure NetBIOS over TCP/IP is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SYSTEM\\CurrentControlSet\\Services\\NetBT\\Parameters"
+  value_name: "NodeType"
+  expected_state:
+    operator: "eq"
+    value: 2
+  remediate_type: "registry_set"
+  set_value: 2
+  set_type: "DWORD"
+  post_reboot_required: true
+  reference: "Annexure A Page 4, Item 3.c.i"
+
+- id: "A.3.c.ii"
+  title: "Enable DEP for all programs"
+  description: "Ensure Data Execution Prevention (DEP) is enabled for all programs"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer"
+  value_name: "NoDataExecutionPrevention"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 4, Item 3.c.ii"
+
+- id: "A.3.d.i"
+  title: "Enable structured exception handling overwrite protection"
+  description: "Ensure SEHOP is enabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel"
+  value_name: "DisableExceptionChainValidation"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: true
+  reference: "Annexure A Page 4, Item 3.d.i"
+
+- id: "A.3.d.ii"
+  title: "Configure Windows Firewall logging"
+  description: "Ensure Windows Firewall logs dropped packets for all profiles"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile\\Logging"
+  value_name: "LogDroppedPackets"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 4, Item 3.d.ii"
+
+- id: "A.4.a.i"
+  title: "Enable UAC Admin Approval Mode for Built-in Administrator"
+  description: "Ensure User Account Control: Admin Approval Mode for the Built-in Administrator account is enabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "FilterAdministratorToken"
+  expected_state: "1"
+  remediate_type: "local_policy_set"
+  set_value: "1"
+  post_reboot_required: false
+  reference: "Annexure A Page 4, Item 4.a.i"
 
 - id: "A.4.a.ii"
-  title: "Disable Print Spooler service"
-  description: "Ensure Print Spooler service is disabled on non-print servers"
-  platform: "windows"
-  severity: "medium"
-  reversible: true
-  check_type: "service_status"
-  service_name: "Spooler"
-  expected_state: "stopped_disabled"
-  remediate_type: "service_disable"
-  remediate_params:
-    stop: true
-    disable: true
-  post_reboot_required: false
-  reference: "Annexure A Page 5, Item 4.a.ii"
-
-- id: "A.4.b.i"
-  title: "Configure NTP client"
-  description: "Ensure Windows Time service is configured and running"
-  platform: "windows"
-  severity: "low"
-  reversible: true
-  check_type: "service_status"
-  service_name: "W32Time"
-  expected_state: "running"
-  remediate_type: "service_enable"
-  remediate_params:
-    start: true
-    enable: true
-  post_reboot_required: false
-  reference: "Annexure A Page 5, Item 4.b.i"
-
-- id: "A.5.a.i"
-  title: "Restrict anonymous SID/Name translation"
-  description: "Ensure anonymous SID/Name translation is disabled"
-  platform: "windows"
-  severity: "high"
-  reversible: true
-  check_type: "registry_key"
-  target_path: "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa"
-  value_name: "RestrictAnonymousSAM"
-  expected_state:
-    operator: "eq"
-    value: 1
-  remediate_type: "registry_set"
-  set_value: 1
-  set_type: "DWORD"
-  post_reboot_required: false
-  reference: "Annexure A Page 6, Item 5.a.i"
-
-- id: "A.5.a.ii"
-  title: "Restrict anonymous enumeration of shares"
-  description: "Ensure anonymous enumeration of SAM accounts is restricted"
-  platform: "windows"
-  severity: "high"
-  reversible: true
-  check_type: "registry_key"
-  target_path: "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa"
-  value_name: "RestrictAnonymous"
-  expected_state:
-    operator: "eq"
-    value: 1
-  remediate_type: "registry_set"
-  set_value: 1
-  set_type: "DWORD"
-  post_reboot_required: false
-  reference: "Annexure A Page 6, Item 5.a.ii"
-
-- id: "A.5.b.i"
-  title: "Configure LAN Manager authentication level"
-  description: "Ensure LAN Manager authentication level is NTLMv2 only"
-  platform: "windows"
-  severity: "high"
-  reversible: true
-  check_type: "local_policy"
-  policy_name: "LmCompatibilityLevel"
-  expected_state:
-    operator: "gte"
-    value: 5
-  remediate_type: "local_policy_set"
-  set_value: 5
-  post_reboot_required: false
-  reference: "Annexure A Page 6, Item 5.b.i"
-
-- id: "A.6.a.i"
-  title: "Enable audit of account logon events"
-  description: "Ensure audit policy for account logon events is enabled"
-  platform: "windows"
-  severity: "medium"
-  reversible: true
-  check_type: "local_policy"
-  policy_name: "AuditAccountLogon"
-  expected_state: "3"
-  remediate_type: "local_policy_set"
-  set_value: "3"
-  post_reboot_required: false
-  reference: "Annexure A Page 7, Item 6.a.i"
-
-- id: "A.6.a.ii"
-  title: "Enable audit of logon events"
-  description: "Ensure audit policy for logon events is enabled"
-  platform: "windows"
-  severity: "medium"
-  reversible: true
-  check_type: "local_policy"
-  policy_name: "AuditLogonEvents"
-  expected_state: "3"
-  remediate_type: "local_policy_set"
-  set_value: "3"
-  post_reboot_required: false
-  reference: "Annexure A Page 7, Item 6.a.ii"
-
-- id: "A.6.b.i"
-  title: "Enable audit of policy change"
-  description: "Ensure audit policy for policy change is enabled"
-  platform: "windows"
-  severity: "medium"
-  reversible: true
-  check_type: "local_policy"
-  policy_name: "AuditPolicyChange"
-  expected_state: "3"
-  remediate_type: "local_policy_set"
-  set_value: "3"
-  post_reboot_required: false
-  reference: "Annexure A Page 7, Item 6.b.i"
-
-- id: "A.7.a.i"
-  title: "Restrict remote registry access"
-  description: "Ensure Remote Registry service is disabled"
-  platform: "windows"
-  severity: "high"
-  reversible: true
-  check_type: "service_status"
-  service_name: "RemoteRegistry"
-  expected_state: "stopped_disabled"
-  remediate_type: "service_disable"
-  remediate_params:
-    stop: true
-    disable: true
-  post_reboot_required: false
-  reference: "Annexure A Page 8, Item 7.a.i"
-
-- id: "A.7.b.i"
-  title: "Configure User Account Control elevation prompt"
-  description: "Ensure UAC elevation prompt for administrators is enabled"
+  title: "Configure UAC elevation prompt for administrators"
+  description: "Ensure User Account Control: Behaviour of the elevation prompt for administrators in Admin Approval Mode is set to Prompt for consent on the secure desktop or higher"
   platform: "windows"
   severity: "high"
   reversible: true
@@ -384,11 +426,1105 @@
   remediate_type: "local_policy_set"
   set_value: 2
   post_reboot_required: false
-  reference: "Annexure A Page 8, Item 7.b.i"
+  reference: "Annexure A Page 4, Item 4.a.ii"
 
-- id: "A.8.a.i"
-  title: "Disable AutoPlay for all drives"
-  description: "Ensure AutoPlay is disabled for all drives"
+- id: "A.4.a.iii"
+  title: "Configure UAC elevation prompt for standard users"
+  description: "Ensure User Account Control: Behaviour of the elevation prompt for standard users is set to Automatically deny elevation requests"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "ConsentPromptBehaviorUser"
+  expected_state: "0"
+  remediate_type: "local_policy_set"
+  set_value: "0"
+  post_reboot_required: false
+  reference: "Annexure A Page 4, Item 4.a.iii"
+
+- id: "A.4.a.iv"
+  title: "Enable UAC application installation detection"
+  description: "Ensure User Account Control: Detect application installations and prompt for elevation is enabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "EnableInstallerDetection"
+  expected_state: "1"
+  remediate_type: "local_policy_set"
+  set_value: "1"
+  post_reboot_required: false
+  reference: "Annexure A Page 4, Item 4.a.iv"
+
+- id: "A.4.a.v"
+  title: "Enable UAC Admin Approval Mode"
+  description: "Ensure User Account Control: Run all administrators in Admin Approval Mode is enabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "EnableLUA"
+  expected_state: "1"
+  remediate_type: "local_policy_set"
+  set_value: "1"
+  post_reboot_required: false
+  reference: "Annexure A Page 4, Item 4.a.v"
+
+- id: "A.4.a.vi"
+  title: "Enable UAC secure desktop prompt"
+  description: "Ensure User Account Control: Switch to the secure desktop when prompting for elevation is enabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "PromptOnSecureDesktop"
+  expected_state: "1"
+  remediate_type: "local_policy_set"
+  set_value: "1"
+  post_reboot_required: false
+  reference: "Annexure A Page 4, Item 4.a.vi"
+
+- id: "A.4.b.i"
+  title: "Disable Bluetooth Audio Gateway Service"
+  description: "Ensure Bluetooth Audio Gateway Service (BTAGService) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "BTAGService"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.i"
+
+- id: "A.4.b.ii"
+  title: "Disable Bluetooth Support Service"
+  description: "Ensure Bluetooth Support Service (bthserv) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "bthserv"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.ii"
+
+- id: "A.4.b.iii"
+  title: "Disable Computer Browser service"
+  description: "Ensure Computer Browser (Browser) is disabled or not installed"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "Browser"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.iii"
+
+- id: "A.4.b.iv"
+  title: "Disable Geolocation Service"
+  description: "Ensure Geolocation Service (lfsvc) is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "lfsvc"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.iv"
+
+- id: "A.4.b.v"
+  title: "Disable Internet Connection Sharing"
+  description: "Ensure Internet Connection Sharing (ICS) (SharedAccess) is disabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "service_status"
+  service_name: "SharedAccess"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.v"
+
+- id: "A.4.b.vi"
+  title: "Disable Remote Desktop Configuration service"
+  description: "Ensure Remote Desktop Configuration (SessionEnv) is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "SessionEnv"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.vi"
+
+- id: "A.4.b.vii"
+  title: "Disable Remote Desktop Services"
+  description: "Ensure Remote Desktop Services (TermService) is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "TermService"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.vii"
+
+- id: "A.4.b.viii"
+  title: "Disable Remote Desktop Services UserMode Port Redirector"
+  description: "Ensure Remote Desktop Services UserMode Port Redirector (UmRdpService) is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "UmRdpService"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.viii"
+
+- id: "A.4.b.ix"
+  title: "Disable RPC Locator service"
+  description: "Ensure Remote Procedure Call (RPC) Locator (RpcLocator) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "RpcLocator"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.ix"
+
+- id: "A.4.b.x"
+  title: "Disable Remote Registry service"
+  description: "Ensure Remote Registry (RemoteRegistry) is disabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "service_status"
+  service_name: "RemoteRegistry"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.x"
+
+- id: "A.4.b.xi"
+  title: "Disable Routing and Remote Access service"
+  description: "Ensure Routing and Remote Access (RemoteAccess) is disabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "service_status"
+  service_name: "RemoteAccess"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xi"
+
+- id: "A.4.b.xii"
+  title: "Disable Simple TCP/IP Services"
+  description: "Ensure Simple TCP/IP Services (simptcp) is disabled or not installed"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "simptcp"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xii"
+
+- id: "A.4.b.xiii"
+  title: "Disable SNMP Service"
+  description: "Ensure SNMP Service (SNMP) is disabled or not installed"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "SNMP"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xiii"
+
+- id: "A.4.b.xiv"
+  title: "Disable UPnP Device Host service"
+  description: "Ensure UPnP Device Host (upnphost) is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "upnphost"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xiv"
+
+- id: "A.4.b.xv"
+  title: "Disable Web Management Service"
+  description: "Ensure Web Management Service (WMSvc) is disabled or not installed"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "WMSvc"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xv"
+
+- id: "A.4.b.xvi"
+  title: "Disable Windows Error Reporting Service"
+  description: "Ensure Windows Error Reporting Service (WerSvc) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "WerSvc"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xvi"
+
+- id: "A.4.b.xvii"
+  title: "Disable Windows Event Collector service"
+  description: "Ensure Windows Event Collector (Wecsvc) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "Wecsvc"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xvii"
+
+- id: "A.4.b.xviii"
+  title: "Disable Windows Media Player Network Sharing Service"
+  description: "Ensure Windows Media Player Network Sharing Service (WMPNetworkSvc) is disabled or not installed"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "WMPNetworkSvc"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xviii"
+
+- id: "A.4.b.xix"
+  title: "Disable Windows Mobile Hotspot Service"
+  description: "Ensure Windows Mobile Hotspot Service (icssvc) is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "icssvc"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xix"
+
+- id: "A.4.b.xx"
+  title: "Disable Windows PushToInstall Service"
+  description: "Ensure Windows PushToInstall Service (PushToInstall) is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "PushToInstall"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xx"
+
+- id: "A.4.b.xxi"
+  title: "Disable Windows Remote Management service"
+  description: "Ensure Windows Remote Management (WS-Management) (WinRM) is disabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "WinRM"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xxi"
+
+- id: "A.4.b.xxii"
+  title: "Disable World Wide Web Publishing Service"
+  description: "Ensure World Wide Web Publishing Service (W3SVC) is disabled or not installed"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "service_status"
+  service_name: "W3SVC"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xxii"
+
+- id: "A.4.b.xxiii"
+  title: "Disable Xbox Accessory Management Service"
+  description: "Ensure Xbox Accessory Management Service (XboxGipSvc) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "XboxGipSvc"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xxiii"
+
+- id: "A.4.b.xxiv"
+  title: "Disable Xbox Live Auth Manager service"
+  description: "Ensure Xbox Live Auth Manager (XblAuthManager) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "XblAuthManager"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xxiv"
+
+- id: "A.4.b.xxv"
+  title: "Disable Xbox Live Game Save service"
+  description: "Ensure Xbox Live Game Save (XblGameSave) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "XblGameSave"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xxv"
+
+- id: "A.4.b.xxvi"
+  title: "Disable Xbox Live Networking Service"
+  description: "Ensure Xbox Live Networking Service (XboxNetApiSvc) is disabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "service_status"
+  service_name: "XboxNetApiSvc"
+  expected_state: "stopped_disabled"
+  remediate_type: "service_disable"
+  remediate_params:
+    stop: true
+    disable: true
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 4.b.xxvi"
+
+- id: "A.5.a.i"
+  title: "Enable Windows Firewall for Private profile"
+  description: "Ensure Windows Firewall: Private: Firewall state is set to On (recommended)"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile"
+  value_name: "EnableFirewall"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.a.i"
+
+- id: "A.5.a.ii"
+  title: "Block inbound connections for Private profile"
+  description: "Ensure Windows Firewall: Private: Inbound connections is set to Block (default)"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile"
+  value_name: "DefaultInboundAction"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.a.ii"
+
+- id: "A.5.a.iii"
+  title: "Allow outbound connections for Private profile"
+  description: "Ensure Windows Firewall: Private: Outbound connections is set to Allow (default)"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile"
+  value_name: "DefaultOutboundAction"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.a.iii"
+
+- id: "A.5.a.iv"
+  title: "Disable notification for Private profile"
+  description: "Ensure Windows Firewall: Private: Settings: Display a notification is set to No"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile"
+  value_name: "DisableNotifications"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.a.iv"
+
+- id: "A.5.a.v"
+  title: "Configure Private profile log file name"
+  description: "Ensure Windows Firewall: Private: Logging: Name is set to %SystemRoot%\\System32\\logfiles\\firewall\\privatefw.log"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile\\Logging"
+  value_name: "LogFilePath"
+  expected_state:
+    operator: "eq"
+    value: "%SystemRoot%\\System32\\logfiles\\firewall\\privatefw.log"
+  remediate_type: "registry_set"
+  set_value: "%SystemRoot%\\System32\\logfiles\\firewall\\privatefw.log"
+  set_type: "STRING"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.a.v"
+
+- id: "A.5.a.vi"
+  title: "Configure Private profile log size limit"
+  description: "Ensure Windows Firewall: Private: Logging: Size limit (KB) is set to 16,384 KB or greater"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile\\Logging"
+  value_name: "LogFileSize"
+  expected_state:
+    operator: "gte"
+    value: 16384
+  remediate_type: "registry_set"
+  set_value: 16384
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.a.vi"
+
+- id: "A.5.a.vii"
+  title: "Enable logging of dropped packets for Private profile"
+  description: "Ensure Windows Firewall: Private: Logging: Log dropped packets is set to Yes"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile\\Logging"
+  value_name: "LogDroppedPackets"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.a.vii"
+
+- id: "A.5.a.viii"
+  title: "Enable logging of successful connections for Private profile"
+  description: "Ensure Windows Firewall: Private: Logging: Log successful connections is set to Yes"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile\\Logging"
+  value_name: "LogSuccessfulConnections"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.a.viii"
+
+- id: "A.5.b.i"
+  title: "Enable Windows Firewall for Public profile"
+  description: "Ensure Windows Firewall: Public: Firewall state is set to On (recommended)"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile"
+  value_name: "EnableFirewall"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.i"
+
+- id: "A.5.b.ii"
+  title: "Block inbound connections for Public profile"
+  description: "Ensure Windows Firewall: Public: Inbound connections is set to Block (default)"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile"
+  value_name: "DefaultInboundAction"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.ii"
+
+- id: "A.5.b.iii"
+  title: "Allow outbound connections for Public profile"
+  description: "Ensure Windows Firewall: Public: Outbound connections is set to Allow (default)"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile"
+  value_name: "DefaultOutboundAction"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.iii"
+
+- id: "A.5.b.iv"
+  title: "Disable notification for Public profile"
+  description: "Ensure Windows Firewall: Public: Settings: Display a notification is set to No"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile"
+  value_name: "DisableNotifications"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.iv"
+
+- id: "A.5.b.v"
+  title: "Disable local firewall rules for Public profile"
+  description: "Ensure Windows Firewall: Public: Settings: Apply local firewall rules is set to No"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile"
+  value_name: "AllowLocalPolicyMerge"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.v"
+
+- id: "A.5.b.vi"
+  title: "Disable local connection security rules for Public profile"
+  description: "Ensure Windows Firewall: Public: Settings: Apply local connection security rules is set to No"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile"
+  value_name: "AllowLocalIPsecPolicyMerge"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.vi"
+
+- id: "A.5.b.vii"
+  title: "Configure Public profile log file name"
+  description: "Ensure Windows Firewall: Public: Logging: Name is set to %SystemRoot%\\System32\\logfiles\\firewall\\publicfw.log"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile\\Logging"
+  value_name: "LogFilePath"
+  expected_state:
+    operator: "eq"
+    value: "%SystemRoot%\\System32\\logfiles\\firewall\\publicfw.log"
+  remediate_type: "registry_set"
+  set_value: "%SystemRoot%\\System32\\logfiles\\firewall\\publicfw.log"
+  set_type: "STRING"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.vii"
+
+- id: "A.5.b.viii"
+  title: "Configure Public profile log size limit"
+  description: "Ensure Windows Firewall: Public: Logging: Size limit (KB) is set to 16,384 KB or greater"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile\\Logging"
+  value_name: "LogFileSize"
+  expected_state:
+    operator: "gte"
+    value: 16384
+  remediate_type: "registry_set"
+  set_value: 16384
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.viii"
+
+- id: "A.5.b.ix"
+  title: "Enable logging of dropped packets for Public profile"
+  description: "Ensure Windows Firewall: Public: Logging: Log dropped packets is set to Yes"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile\\Logging"
+  value_name: "LogDroppedPackets"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.ix"
+
+- id: "A.5.b.x"
+  title: "Enable logging of successful connections for Public profile"
+  description: "Ensure Windows Firewall: Public: Logging: Log successful connections is set to Yes"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile\\Logging"
+  value_name: "LogSuccessfulConnections"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 5, Item 5.b.x"
+
+- id: "A.6.a.i"
+  title: "Audit Credential Validation"
+  description: "Ensure Audit Credential Validation is set to Success and Failure"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditCredentialValidation"
+  expected_state: "3"
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.i"
+
+- id: "A.6.a.ii"
+  title: "Audit Application Group Management"
+  description: "Ensure Audit Application Group Management is set to Success and Failure"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditApplicationGroupManagement"
+  expected_state: "3"
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.ii"
+
+- id: "A.6.a.iii"
+  title: "Audit Security Group Management"
+  description: "Ensure Audit Security Group Management is set to include Success"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditSecurityGroupManagement"
+  expected_state:
+    operator: "gte"
+    value: 1
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.iii"
+
+- id: "A.6.a.iv"
+  title: "Audit User Account Management"
+  description: "Ensure Audit User Account Management is set to Success and Failure"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditUserAccountManagement"
+  expected_state: "3"
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.iv"
+
+- id: "A.6.a.v"
+  title: "Audit PNP Activity"
+  description: "Ensure Audit PNP Activity is set to include Success"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditPNPActivity"
+  expected_state:
+    operator: "gte"
+    value: 1
+  remediate_type: "local_policy_set"
+  set_value: "1"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.v"
+
+- id: "A.6.a.vi"
+  title: "Audit Process Creation"
+  description: "Ensure Audit Process Creation is set to include Success"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditProcessCreation"
+  expected_state:
+    operator: "gte"
+    value: 1
+  remediate_type: "local_policy_set"
+  set_value: "1"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.vi"
+
+- id: "A.6.a.vii"
+  title: "Audit Account Lockout"
+  description: "Ensure Audit Account Lockout is set to include Failure"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditAccountLockout"
+  expected_state:
+    operator: "gte"
+    value: 2
+  remediate_type: "local_policy_set"
+  set_value: "2"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.vii"
+
+- id: "A.6.a.viii"
+  title: "Audit Other Logon/Logoff Events"
+  description: "Ensure Audit Other Logon/Logoff Events is set to Success and Failure"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditOtherLogonLogoffEvents"
+  expected_state: "3"
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.viii"
+
+- id: "A.6.a.ix"
+  title: "Audit File Share"
+  description: "Ensure Audit File Share is set to Success and Failure"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditFileShare"
+  expected_state: "3"
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.ix"
+
+- id: "A.6.a.x"
+  title: "Audit Removable Storage"
+  description: "Ensure Audit Removable Storage is set to Success and Failure"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditRemovableStorage"
+  expected_state: "3"
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.x"
+
+- id: "A.6.a.xi"
+  title: "Audit Audit Policy Change"
+  description: "Ensure Audit Audit Policy Change is set to include Success"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditPolicyChange"
+  expected_state:
+    operator: "gte"
+    value: 1
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.xi"
+
+- id: "A.6.a.xii"
+  title: "Audit Other Policy Change Events"
+  description: "Ensure Audit Other Policy Change Events is set to include Failure"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditOtherPolicyChangeEvents"
+  expected_state:
+    operator: "gte"
+    value: 2
+  remediate_type: "local_policy_set"
+  set_value: "2"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.xii"
+
+- id: "A.6.a.xiii"
+  title: "Audit Sensitive Privilege Use"
+  description: "Ensure Audit Sensitive Privilege Use is set to Success and Failure"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditSensitivePrivilegeUse"
+  expected_state: "3"
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.xiii"
+
+- id: "A.6.a.xiv"
+  title: "Audit System Integrity"
+  description: "Ensure Audit System Integrity is set to Success and Failure"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "local_policy"
+  policy_name: "AuditSystemIntegrity"
+  expected_state: "3"
+  remediate_type: "local_policy_set"
+  set_value: "3"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.xiv"
+
+- id: "A.6.a.xv"
+  title: "Prevent enabling lock screen camera"
+  description: "Ensure Prevent enabling lock screen camera is set to Enabled"
+  platform: "windows"
+  severity: "low"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Personalization"
+  value_name: "NoLockScreenCamera"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.a.xv"
+
+- id: "A.6.a.xvi"
+  title: "Configure SMB v1 client driver"
+  description: "Ensure Configure SMB v1 client driver is set to Enabled: Disable driver (recommended)"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10"
+  value_name: "Start"
+  expected_state:
+    operator: "eq"
+    value: 4
+  remediate_type: "registry_set"
+  set_value: 4
+  set_type: "DWORD"
+  post_reboot_required: true
+  reference: "Annexure A Page 6, Item 6.a.xvi"
+
+- id: "A.6.a.xvii"
+  title: "Configure SMB v1 server"
+  description: "Ensure Configure SMB v1 server is set to Disabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters"
+  value_name: "SMB1"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: true
+  reference: "Annexure A Page 6, Item 6.a.xvii"
+
+- id: "A.6.b.i"
+  title: "Disallow Autoplay for non-volume devices"
+  description: "Ensure Disallow Autoplay for non-volume devices is set to Enabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer"
+  value_name: "NoAutoplayfornonVolume"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.b.i"
+
+- id: "A.6.b.ii"
+  title: "Set the default behaviour for AutoRun"
+  description: "Ensure Set the default behaviour for AutoRun is set to Enabled: Do not execute any autorun commands"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer"
+  value_name: "NoAutorun"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 6, Item 6.b.ii"
+
+- id: "A.6.b.iii"
+  title: "Turn off Autoplay"
+  description: "Ensure Turn off Autoplay is set to Enabled: All drives"
   platform: "windows"
   severity: "medium"
   reversible: true
@@ -402,395 +1538,2977 @@
   set_value: 255
   set_type: "DWORD"
   post_reboot_required: false
-  reference: "Annexure A Page 9, Item 8.a.i"
+  reference: "Annexure A Page 6, Item 6.b.iii"
+
+- id: "A.7.a"
+  title: "Allow auditing events in Microsoft Defender Application Guard"
+  description: "Ensure Allow auditing events in Microsoft Defender Application Guard is set to Enabled"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\AppHVSI"
+  value_name: "AuditApplicationGuard"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 7, Item 7.a"
+
+- id: "A.7.b"
+  title: "Disable camera and microphone in Microsoft Defender Application Guard"
+  description: "Ensure Allow camera and microphone access in Microsoft Defender Application Guard is set to Disabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\AppHVSI"
+  value_name: "AllowCameraMicrophoneRedirection"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 7, Item 7.b"
+
+- id: "A.7.c"
+  title: "Disable data persistence in Microsoft Defender Application Guard"
+  description: "Ensure Allow data persistence for Microsoft Defender Application Guard is set to Disabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\AppHVSI"
+  value_name: "AllowPersistence"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 7, Item 7.c"
+
+- id: "A.7.d"
+  title: "Disable file download to host in Microsoft Defender Application Guard"
+  description: "Ensure Allow files to download and save to the host operating system from Microsoft Defender Application Guard is set to Disabled"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\AppHVSI"
+  value_name: "SaveFilesToHost"
+  expected_state:
+    operator: "eq"
+    value: 0
+  remediate_type: "registry_set"
+  set_value: 0
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 7, Item 7.d"
+
+- id: "A.7.e"
+  title: "Configure clipboard settings for Microsoft Defender Application Guard"
+  description: "Ensure Configure Microsoft Defender Application Guard clipboard settings is set to Enabled: Enable clipboard operation from an isolated session to the host"
+  platform: "windows"
+  severity: "medium"
+  reversible: true
+  check_type: "registry_key"
+  target_path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\AppHVSI"
+  value_name: "AppHVSIClipboardSettings"
+  expected_state:
+    operator: "eq"
+    value: 1
+  remediate_type: "registry_set"
+  set_value: 1
+  set_type: "DWORD"
+  post_reboot_required: false
+  reference: "Annexure A Page 7, Item 7.e"
 
 - id: "B.1.a.i"
-  title: "Ensure SSH PermitRootLogin is disabled"
-  description: "Ensure SSH does not permit root login"
+  title: "Ensure cramfs kernel module is not available"
+  description: "Disable the cramfs filesystem type to prevent use"
   platform: "linux"
-  severity: "high"
+  severity: "medium"
   reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/ssh/sshd_config"
-  regex: "^\\s*PermitRootLogin\\s+(yes|without-password|prohibit-password)"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*PermitRootLogin\\s+.*"
-  replace_with: "PermitRootLogin no"
-  post_reboot_required: false
-  reference: "Annexure B Page 1, Item 1.a.i"
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.i"
 
 - id: "B.1.a.ii"
-  title: "Ensure SSH Protocol 2 is used"
-  description: "Ensure SSH uses protocol 2 only"
+  title: "Ensure freevxfs kernel module is not available"
+  description: "Disable the freevxfs filesystem type to prevent use"
   platform: "linux"
-  severity: "high"
+  severity: "medium"
   reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/ssh/sshd_config"
-  regex: "^\\s*Protocol\\s+1"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*Protocol\\s+.*"
-  replace_with: "Protocol 2"
-  post_reboot_required: false
-  reference: "Annexure B Page 1, Item 1.a.ii"
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.ii"
 
 - id: "B.1.a.iii"
-  title: "Set SSH MaxAuthTries"
-  description: "Ensure SSH MaxAuthTries is 4 or less"
+  title: "Ensure hfs kernel module is not available"
+  description: "Disable the hfs filesystem type to prevent use"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/ssh/sshd_config"
-  regex: "^\\s*MaxAuthTries\\s+([5-9]|\\d{2,})"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*MaxAuthTries\\s+.*"
-  replace_with: "MaxAuthTries 4"
-  post_reboot_required: false
-  reference: "Annexure B Page 1, Item 1.a.iii"
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.iii"
+
+- id: "B.1.a.iv"
+  title: "Ensure hfsplus kernel module is not available"
+  description: "Disable the hfsplus filesystem type to prevent use"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.iv"
+
+- id: "B.1.a.v"
+  title: "Ensure jffs2 kernel module is not available"
+  description: "Disable the jffs2 filesystem type to prevent use"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.v"
+
+- id: "B.1.a.vi"
+  title: "Ensure overlayfs kernel module is not available"
+  description: "Disable the overlayfs filesystem type to prevent use"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.vi"
+
+- id: "B.1.a.vii"
+  title: "Ensure squashfs kernel module is not available"
+  description: "Disable the squashfs filesystem type to prevent use"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.vii"
+
+- id: "B.1.a.viii"
+  title: "Ensure udf kernel module is not available"
+  description: "Disable the udf filesystem type to prevent use"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.viii"
+
+- id: "B.1.a.ix"
+  title: "Ensure usb-storage kernel module is not available"
+  description: "Disable the usb-storage filesystem type to prevent use"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.ix"
+
+- id: "B.1.a.x"
+  title: "Ensure unused filesystems kernel modules are not available"
+  description: "Ensure other unused filesystems are disabled"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.a.x"
 
 - id: "B.1.b.i"
-  title: "Disable SSH X11 forwarding"
-  description: "Ensure SSH X11Forwarding is disabled"
+  title: "Ensure /tmp is a separate partition"
+  description: "Ensure that a separate partition exists for /tmp"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/ssh/sshd_config"
-  regex: "^\\s*X11Forwarding\\s+yes"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*X11Forwarding\\s+.*"
-  replace_with: "X11Forwarding no"
-  post_reboot_required: false
-  reference: "Annexure B Page 1, Item 1.b.i"
+  check_type: "manual"
+  expected_state: "mounted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.b.i"
 
+- id: "B.1.b.ii"
+  title: "Ensure nodev option set on /tmp partition"
+  description: "Ensure the nodev mount option is set on /tmp"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.b.ii"
+
+- id: "B.1.b.iii"
+  title: "Ensure nosuid option set on /tmp partition"
+  description: "Ensure the nosuid mount option is set on /tmp"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.b.iii"
+
+- id: "B.1.b.iv"
+  title: "Ensure noexec option set on /tmp partition"
+  description: "Ensure the noexec mount option is set on /tmp"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.b.iv"
+
+- id: "B.1.c.i"
+  title: "Ensure /dev/shm is a separate partition"
+  description: "Ensure that a separate partition exists for /dev/shm"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "mounted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.c.i"
+
+- id: "B.1.c.ii"
+  title: "Ensure nodev option set on /dev/shm partition"
+  description: "Ensure the nodev mount option is set on /dev/shm"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.c.ii"
+
+- id: "B.1.c.iii"
+  title: "Ensure nosuid option set on /dev/shm partition"
+  description: "Ensure the nosuid mount option is set on /dev/shm"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.c.iii"
+
+- id: "B.1.c.iv"
+  title: "Ensure noexec option set on /dev/shm partition"
+  description: "Ensure the noexec mount option is set on /dev/shm"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.c.iv"
+
+- id: "B.1.d.i"
+  title: "Ensure separate partition exists for /home"
+  description: "Ensure that a separate partition exists for /home"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "mounted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.d.i"
+
+- id: "B.1.d.ii"
+  title: "Ensure nodev option set on /home partition"
+  description: "Ensure the nodev mount option is set on /home"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.d.ii"
+
+- id: "B.1.d.iii"
+  title: "Ensure nosuid option set on /home partition"
+  description: "Ensure the nosuid mount option is set on /home"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.d.iii"
+
+- id: "B.1.e.i"
+  title: "Ensure separate partition exists for /var"
+  description: "Ensure that a separate partition exists for /var"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "mounted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.e.i"
+
+- id: "B.1.e.ii"
+  title: "Ensure nodev option set on /var partition"
+  description: "Ensure the nodev mount option is set on /var"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.e.ii"
+
+- id: "B.1.e.iii"
+  title: "Ensure nosuid option set on /var partition"
+  description: "Ensure the nosuid mount option is set on /var"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.e.iii"
+
+- id: "B.1.f.i"
+  title: "Ensure separate partition exists for /var/tmp"
+  description: "Ensure that a separate partition exists for /var/tmp"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "mounted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.f.i"
+
+- id: "B.1.f.ii"
+  title: "Ensure nodev option set on /var/tmp partition"
+  description: "Ensure the nodev mount option is set on /var/tmp"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.f.ii"
+
+- id: "B.1.f.iii"
+  title: "Ensure nosuid option set on /var/tmp partition"
+  description: "Ensure the nosuid mount option is set on /var/tmp"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 24, Item 1.f.iii"
+
+- id: "B.1.f.iv"
+  title: "Ensure noexec option set on /var/tmp partition"
+  description: "Ensure the noexec mount option is set on /var/tmp"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.f.iv"
+
+- id: "B.1.g.i"
+  title: "Ensure separate partition exists for /var/log"
+  description: "Ensure that a separate partition exists for /var/log"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "mounted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.g.i"
+
+- id: "B.1.g.ii"
+  title: "Ensure nodev option set on /var/log partition"
+  description: "Ensure the nodev mount option is set on /var/log"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.g.ii"
+
+- id: "B.1.g.iii"
+  title: "Ensure nosuid option set on /var/log partition"
+  description: "Ensure the nosuid mount option is set on /var/log"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.g.iii"
+
+- id: "B.1.g.iv"
+  title: "Ensure noexec option set on /var/log partition"
+  description: "Ensure the noexec mount option is set on /var/log"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.g.iv"
+
+- id: "B.1.h.i"
+  title: "Ensure separate partition exists for /var/log/audit"
+  description: "Ensure that a separate partition exists for /var/log/audit"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "mounted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.h.i"
+
+- id: "B.1.h.ii"
+  title: "Ensure nodev option set on /var/log/audit partition"
+  description: "Ensure the nodev mount option is set on /var/log/audit"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.h.ii"
+
+- id: "B.1.h.iii"
+  title: "Ensure nosuid option set on /var/log/audit partition"
+  description: "Ensure the nosuid mount option is set on /var/log/audit"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.h.iii"
+
+- id: "B.1.h.iv"
+  title: "Ensure noexec option set on /var/log/audit partition"
+  description: "Ensure the noexec mount option is set on /var/log/audit"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "present"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 1.h.iv"
 - id: "B.2.a.i"
-  title: "Disable IP forwarding"
-  description: "Ensure IP forwarding is disabled"
+  title: "Ensure bootloader password is set"
+  description: "Set a password for the bootloader to prevent unauthorized access"
   platform: "linux"
   severity: "high"
   reversible: true
-  check_type: "sysctl_check"
-  key: "net.ipv4.ip_forward"
-  expected_state:
-    operator: "eq"
-    value: 0
-  remediate_type: "sysctl_set"
-  value: 0
-  post_reboot_required: false
-  reference: "Annexure B Page 2, Item 2.a.i"
+  check_type: "manual"
+  expected_state: "set"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.a.i"
 
 - id: "B.2.a.ii"
-  title: "Disable ICMP redirects"
-  description: "Ensure ICMP redirects are not accepted"
+  title: "Ensure access to bootloader config is configured"
+  description: "Configure permissions for the bootloader configuration file"
   platform: "linux"
-  severity: "high"
+  severity: "medium"
   reversible: true
-  check_type: "sysctl_check"
-  key: "net.ipv4.conf.all.accept_redirects"
-  expected_state:
-    operator: "eq"
-    value: 0
-  remediate_type: "sysctl_set"
-  value: 0
-  post_reboot_required: false
-  reference: "Annexure B Page 2, Item 2.a.ii"
-
-- id: "B.2.a.iii"
-  title: "Disable secure ICMP redirects"
-  description: "Ensure secure ICMP redirects are not accepted"
-  platform: "linux"
-  severity: "high"
-  reversible: true
-  check_type: "sysctl_check"
-  key: "net.ipv4.conf.all.secure_redirects"
-  expected_state:
-    operator: "eq"
-    value: 0
-  remediate_type: "sysctl_set"
-  value: 0
-  post_reboot_required: false
-  reference: "Annexure B Page 2, Item 2.a.iii"
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.a.ii"
 
 - id: "B.2.b.i"
-  title: "Enable TCP SYN cookies"
-  description: "Ensure TCP SYN cookies are enabled"
+  title: "Ensure address space layout randomization is enabled"
+  description: "Enable ASLR (Address Space Layout Randomization)"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "sysctl_check"
-  key: "net.ipv4.tcp_syncookies"
-  expected_state:
-    operator: "eq"
-    value: 1
-  remediate_type: "sysctl_set"
-  value: 1
-  post_reboot_required: false
-  reference: "Annexure B Page 2, Item 2.b.i"
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.b.i"
 
-- id: "B.3.a.i"
-  title: "Remove telnet client"
-  description: "Ensure telnet client is not installed"
+- id: "B.2.b.ii"
+  title: "Ensure ptrace_scope is restricted"
+  description: "Restrict the use of ptrace to authorized processes"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "package_absence"
-  package_name: "telnet"
-  remediate_type: "package_remove"
-  post_reboot_required: false
-  reference: "Annexure B Page 3, Item 3.a.i"
+  check_type: "manual"
+  expected_state: "restricted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.b.ii"
+
+- id: "B.2.b.iii"
+  title: "Ensure core dumps are restricted"
+  description: "Restrict or disable core dumps to prevent sensitive data leakage"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "restricted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.b.iii"
+
+- id: "B.2.b.iv"
+  title: "Ensure prelink is not installed"
+  description: "Ensure the prelink package is not installed"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.b.iv"
+
+- id: "B.2.b.v"
+  title: "Ensure Automatic Error Reporting is not enabled"
+  description: "Disable automatic error reporting services (e.g., Apport, ABRT)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.b.v"
+
+- id: "B.2.c.i"
+  title: "Ensure local login warning banner is configured properly"
+  description: "Configure the local login banner (/etc/issue) with appropriate warning text"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.c.i"
+
+- id: "B.2.c.ii"
+  title: "Ensure remote login warning banner is configured properly"
+  description: "Configure the remote login banner (/etc/issue.net) with appropriate warning text"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.c.ii"
+
+- id: "B.2.c.iii"
+  title: "Ensure access to /etc/motd is configured"
+  description: "Configure permissions for /etc/motd"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.c.iii"
+
+- id: "B.2.c.iv"
+  title: "Ensure access to /etc/issue is configured"
+  description: "Configure permissions for /etc/issue"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.c.iv"
+
+- id: "B.2.c.v"
+  title: "Ensure access to /etc/issue.net is configured"
+  description: "Configure permissions for /etc/issue.net"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 25, Item 2.c.v"
+# Section 3.a: Configure Server Services
+- id: "B.3.a.i"
+  title: "Ensure autofs services are not in use"
+  description: "Disable the autofs service to prevent automatic mounting of filesystems"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.i"
 
 - id: "B.3.a.ii"
-  title: "Remove rsh client"
-  description: "Ensure rsh client is not installed"
+  title: "Ensure avahi daemon services are not in use"
+  description: "Disable the avahi-daemon to prevent network service discovery"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "package_absence"
-  package_name: "rsh-client"
-  remediate_type: "package_remove"
-  post_reboot_required: false
-  reference: "Annexure B Page 3, Item 3.a.ii"
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.ii"
 
-- id: "B.3.b.i"
-  title: "Disable avahi-daemon service"
-  description: "Ensure avahi-daemon is stopped and disabled"
+- id: "B.3.a.iii"
+  title: "Ensure dhcp server services are not in use"
+  description: "Disable the DHCP server service if the system is not acting as a DHCP server"
   platform: "linux"
-  severity: "low"
+  severity: "medium"
   reversible: true
-  check_type: "service_status"
-  service_name: "avahi-daemon"
-  expected_state: "stopped_disabled"
-  remediate_type: "service_disable"
-  remediate_params:
-    stop: true
-    disable: true
-  post_reboot_required: false
-  reference: "Annexure B Page 3, Item 3.b.i"
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.iii"
 
-- id: "B.4.a.i"
-  title: "Set /etc/passwd permissions"
-  description: "Ensure permissions on /etc/passwd are 644"
+- id: "B.3.a.iv"
+  title: "Ensure dns server services are not in use"
+  description: "Disable the DNS server service (e.g., bind) if not needed"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.iv"
+
+- id: "B.3.a.v"
+  title: "Ensure dnsmasq services are not in use"
+  description: "Disable dnsmasq if not explicitly required for DNS/DHCP caching"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.v"
+
+- id: "B.3.a.vi"
+  title: "Ensure ftp server services are not in use"
+  description: "Disable FTP server services (e.g., vsftpd) due to lack of encryption"
   platform: "linux"
   severity: "high"
   reversible: true
-  check_type: "file_permissions_glob"
-  target_glob: "/etc/passwd"
-  forbidden_permissions: "o+w"
-  remediate_type: "chmod_filter"
-  chmod_mode: "644"
-  post_reboot_required: false
-  reference: "Annexure B Page 4, Item 4.a.i"
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.vi"
+
+- id: "B.3.a.vii"
+  title: "Ensure ldap server services are not in use"
+  description: "Disable LDAP server services if the system is not an LDAP directory server"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.vii"
+
+- id: "B.3.a.viii"
+  title: "Ensure message access server services are not in use"
+  description: "Disable email retrieval services (e.g., Dovecot, Cyrus) if not a mail server"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.viii"
+
+- id: "B.3.a.ix"
+  title: "Ensure network file system services are not in use"
+  description: "Disable NFS services to prevent unauthorized file access over the network"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.ix"
+
+- id: "B.3.a.x"
+  title: "Ensure nis server services are not in use"
+  description: "Disable NIS server services due to insecure authentication protocols"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.x"
+
+- id: "B.3.a.xi"
+  title: "Ensure print server services are not in use"
+  description: "Disable CUPS/print server services if the system is not a print server"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xi"
+
+- id: "B.3.a.xii"
+  title: "Ensure rpcbind services are not in use"
+  description: "Disable rpcbind if RPC services are not required"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xii"
+
+- id: "B.3.a.xiii"
+  title: "Ensure rsync services are not in use"
+  description: "Disable the rsync daemon if not needed for file synchronization"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xiii"
+
+- id: "B.3.a.xiv"
+  title: "Ensure samba file server services are not in use"
+  description: "Disable Samba services if file sharing with Windows systems is not required"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xiv"
+
+- id: "B.3.a.xv"
+  title: "Ensure snmp services are not in use"
+  description: "Disable SNMP services if network monitoring is not required"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xv"
+
+- id: "B.3.a.xvi"
+  title: "Ensure tftp server services are not in use"
+  description: "Disable TFTP server services due to lack of authentication"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xvi"
+
+- id: "B.3.a.xvii"
+  title: "Ensure web proxy server services are not in use"
+  description: "Disable web proxy services (e.g., Squid) if not required"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xvii"
+
+- id: "B.3.a.xviii"
+  title: "Ensure web server services are not in use"
+  description: "Disable web server services (Apache, Nginx) if not hosting a website"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xviii"
+
+- id: "B.3.a.xix"
+  title: "Ensure xinetd services are not in use"
+  description: "Disable xinetd (extended internet services daemon) if not needed"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xix"
+
+- id: "B.3.a.xx"
+  title: "Ensure X window server services are not in use"
+  description: "Disable X Window System services on servers to reduce attack surface"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xx"
+
+- id: "B.3.a.xxi"
+  title: "Ensure mail transfer agent is configured for local-only mode"
+  description: "Configure MTA (like Postfix) to listen only on the loopback interface"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "local-only"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xxi"
+
+- id: "B.3.a.xxii"
+  title: "Ensure only approved services are listening on a network interface"
+  description: "Verify that no unapproved services are listening on network interfaces"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "approved_only"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.a.xxii"
+
+# Section 3.b: Configure Client Services
+- id: "B.3.b.i"
+  title: "Ensure NIS Client is not installed"
+  description: "Remove NIS client packages to prevent use of insecure NIS protocol"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.b.i"
+
+- id: "B.3.b.ii"
+  title: "Ensure rsh client is not installed"
+  description: "Remove rsh client packages due to insecure cleartext transmission"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.b.ii"
+
+- id: "B.3.b.iii"
+  title: "Ensure talk client is not installed"
+  description: "Remove talk client packages to prevent insecure communication"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.b.iii"
+
+- id: "B.3.b.iv"
+  title: "Ensure telnet client is not installed"
+  description: "Remove telnet client packages due to insecure cleartext transmission"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.b.iv"
+
+- id: "B.3.b.v"
+  title: "Ensure ldap client is not installed"
+  description: "Remove ldap client packages if not required for authentication"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.b.v"
+
+- id: "B.3.b.vi"
+  title: "Ensure ftp client is not installed"
+  description: "Remove ftp client packages; use sftp or scp instead"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.b.vi"
+
+# Section 3.c: Time Synchronization
+- id: "B.3.c.i"
+  title: "Ensure a single time synchronization daemon is in use"
+  description: "Ensure only one time synchronization daemon (ntp, chrony, or systemd-timesyncd) is running"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "single_daemon"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.c.i"
+
+# Section 3.d: systemd-timesyncd
+- id: "B.3.d.i"
+  title: "Ensure systemd-timesyncd configured with authorized timeserver"
+  description: "Configure systemd-timesyncd to use authorized NTP servers"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.d.i"
+
+- id: "B.3.d.ii"
+  title: "Ensure systemd-timesyncd is enabled and running"
+  description: "Ensure the systemd-timesyncd service is enabled and active"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled_running"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.d.ii"
+
+# Section 3.e: Chrony
+- id: "B.3.e.i"
+  title: "Ensure chrony is configured with authorized timeserver"
+  description: "Configure chrony to use authorized NTP servers"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.e.i"
+
+- id: "B.3.e.ii"
+  title: "Ensure chrony is running as user _chrony"
+  description: "Ensure the chrony daemon runs as the unprivileged user _chrony"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "user_chrony"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.e.ii"
+
+- id: "B.3.e.iii"
+  title: "Ensure chrony is enabled and running"
+  description: "Ensure the chrony service is enabled and active"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled_running"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.e.iii"
+
+# Section 3.f: Job Schedulers
+- id: "B.3.f.i"
+  title: "Ensure cron daemon is enabled and active"
+  description: "Ensure the cron service is enabled and running"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled_running"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.f.i"
+
+- id: "B.3.f.ii"
+  title: "Ensure permissions on /etc/crontab are configured"
+  description: "Secure permissions on the /etc/crontab file"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.f.ii"
+
+- id: "B.3.f.iii"
+  title: "Ensure permissions on /etc/cron.hourly are configured"
+  description: "Secure permissions on the /etc/cron.hourly directory"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.f.iii"
+
+- id: "B.3.f.iv"
+  title: "Ensure permissions on /etc/cron.daily are configured"
+  description: "Secure permissions on the /etc/cron.daily directory"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.f.iv"
+
+- id: "B.3.f.v"
+  title: "Ensure permissions on /etc/cron.weekly are configured"
+  description: "Secure permissions on the /etc/cron.weekly directory"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 26, Item 3.f.v"
+
+- id: "B.3.f.vi"
+  title: "Ensure permissions on /etc/cron.monthly are configured"
+  description: "Secure permissions on the /etc/cron.monthly directory"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 3.f.vi"
+
+- id: "B.3.f.vii"
+  title: "Ensure permissions on /etc/cron.d are configured"
+  description: "Secure permissions on the /etc/cron.d directory"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 3.f.vii"
+
+- id: "B.3.f.viii"
+  title: "Ensure crontab is restricted to authorized users"
+  description: "Restrict access to the crontab command using cron.allow and cron.deny"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "restricted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 3.f.viii"
+# Section 4.a: Configure Network Devices
+- id: "B.4.a.i"
+  title: "Ensure IPv6 status is identified"
+  description: "Identify if IPv6 is enabled or disabled on the system to align with network policy"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "identified"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.a.i"
 
 - id: "B.4.a.ii"
-  title: "Set /etc/shadow permissions"
-  description: "Ensure permissions on /etc/shadow are 640 or more restrictive"
+  title: "Ensure wireless interfaces are disabled"
+  description: "Disable wireless interfaces (e.g., wlan0) if not required"
   platform: "linux"
   severity: "high"
   reversible: true
-  check_type: "file_permissions_glob"
-  target_glob: "/etc/shadow"
-  forbidden_permissions: "o+rwx"
-  remediate_type: "chmod_filter"
-  chmod_mode: "640"
-  post_reboot_required: false
-  reference: "Annexure B Page 4, Item 4.a.ii"
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.a.ii"
 
 - id: "B.4.a.iii"
-  title: "Set /etc/group permissions"
-  description: "Ensure permissions on /etc/group are 644"
+  title: "Ensure bluetooth services are not in use"
+  description: "Disable the Bluetooth service to prevent unauthorized wireless connections"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "file_permissions_glob"
-  target_glob: "/etc/group"
-  forbidden_permissions: "o+w"
-  remediate_type: "chmod_filter"
-  chmod_mode: "644"
-  post_reboot_required: false
-  reference: "Annexure B Page 4, Item 4.a.iii"
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.a.iii"
 
+# Section 4.b: Configure Network Kernel Modules
 - id: "B.4.b.i"
-  title: "Set /etc/ssh/sshd_config permissions"
-  description: "Ensure permissions on /etc/ssh/sshd_config are 600"
+  title: "Ensure dccp kernel module is not available"
+  description: "Disable the DCCP (Datagram Congestion Control Protocol) kernel module"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.b.i"
+
+- id: "B.4.b.ii"
+  title: "Ensure tipc kernel module is not available"
+  description: "Disable the TIPC (Transparent Inter Process Communication) kernel module"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.b.ii"
+
+- id: "B.4.b.iii"
+  title: "Ensure rds kernel module is not available"
+  description: "Disable the RDS (Reliable Datagram Sockets) kernel module"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.b.iii"
+
+- id: "B.4.b.iv"
+  title: "Ensure sctp kernel module is not available"
+  description: "Disable the SCTP (Stream Control Transmission Protocol) kernel module"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.b.iv"
+
+# Section 4.c: Configure Network Kernel Parameters
+- id: "B.4.c.i"
+  title: "Ensure ip forwarding is disabled"
+  description: "Disable IP forwarding to prevent the system from acting as a router"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.i"
+
+- id: "B.4.c.ii"
+  title: "Ensure packet redirect sending is disabled"
+  description: "Disable sending of ICMP redirect packets"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.ii"
+
+- id: "B.4.c.iii"
+  title: "Ensure bogus icmp responses are ignored"
+  description: "Configure the kernel to ignore bogus ICMP error responses"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "ignored"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.iii"
+
+- id: "B.4.c.iv"
+  title: "Ensure broadcast icmp requests are ignored"
+  description: "Configure the kernel to ignore ICMP broadcasts to prevent Smurf attacks"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "ignored"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.iv"
+
+- id: "B.4.c.v"
+  title: "Ensure icmp redirects are not accepted"
+  description: "Prevent the system from accepting ICMP redirects to avoid routing table manipulation"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_accepted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.v"
+
+- id: "B.4.c.xi"
+  title: "Ensure secure icmp redirects are not accepted"
+  description: "Prevent the system from accepting secure ICMP redirects"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_accepted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.xi"
+
+- id: "B.4.c.xii"
+  title: "Ensure reverse path filtering is enabled"
+  description: "Enable Reverse Path Filtering to prevent IP spoofing"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.xii"
+
+- id: "B.4.c.xiii"
+  title: "Ensure source routed packets are not accepted"
+  description: "Disable acceptance of source routed packets to prevent traffic redirection"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_accepted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.xiii"
+
+- id: "B.4.c.xiv"
+  title: "Ensure suspicious packets are logged"
+  description: "Enable logging of martian (suspicious) packets"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "logged"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.xiv"
+
+- id: "B.4.c.xv"
+  title: "Ensure tcp syn cookies is enabled"
+  description: "Enable TCP SYN cookies to protect against SYN flood attacks"
   platform: "linux"
   severity: "high"
   reversible: true
-  check_type: "file_permissions_glob"
-  target_glob: "/etc/ssh/sshd_config"
-  forbidden_permissions: "go+rwx"
-  remediate_type: "chmod_filter"
-  chmod_mode: "600"
-  post_reboot_required: false
-  reference: "Annexure B Page 4, Item 4.b.i"
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.xv"
 
+- id: "B.4.c.xvi"
+  title: "Ensure ipv6 router advertisements are not accepted"
+  description: "Prevent the system from accepting IPv6 router advertisements"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_accepted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 4.c.xvi"
+# Section 5.a: Configure a single firewall utility
 - id: "B.5.a.i"
-  title: "Disable core dumps"
-  description: "Ensure core dumps are restricted"
-  platform: "linux"
-  severity: "medium"
-  reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/security/limits.conf"
-  regex: "^\\s*\\*\\s+hard\\s+core\\s+0"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*\\*\\s+hard\\s+core\\s+.*"
-  replace_with: "* hard core 0"
-  post_reboot_required: false
-  reference: "Annexure B Page 5, Item 5.a.i"
-
-- id: "B.5.b.i"
-  title: "Enable ASLR"
-  description: "Ensure address space layout randomization is enabled"
+  title: "Ensure ufw is installed"
+  description: "Install the Uncomplicated Firewall (UFW) package"
   platform: "linux"
   severity: "high"
   reversible: true
-  check_type: "sysctl_check"
-  key: "kernel.randomize_va_space"
-  expected_state:
-    operator: "eq"
-    value: 2
-  remediate_type: "sysctl_set"
-  value: 2
-  post_reboot_required: false
-  reference: "Annexure B Page 5, Item 5.b.i"
+  check_type: "manual"
+  expected_state: "installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 5.a.i"
 
+- id: "B.5.a.ii"
+  title: "Ensure iptables-persistent is not installed with ufw"
+  description: "Remove iptables-persistent to avoid conflicting firewall configurations"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 5.a.ii"
+
+- id: "B.5.a.iii"
+  title: "Ensure ufw service is enabled"
+  description: "Enable and activate the UFW service"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 5.a.iii"
+
+- id: "B.5.a.iv"
+  title: "Ensure ufw loopback traffic is configured"
+  description: "Configure UFW to allow traffic on the loopback interface"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 5.a.iv"
+
+- id: "B.5.a.v"
+  title: "Ensure ufw outbound connections are configured"
+  description: "Configure UFW outbound connection policies based on requirements"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 5.a.v"
+
+- id: "B.5.a.vi"
+  title: "Ensure ufw firewall rules exist for all open ports"
+  description: "Verify that firewall rules are explicitly defined for all open ports"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "rules_exist"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 5.a.vi"
+
+- id: "B.5.a.vii"
+  title: "Ensure ufw default deny firewall policy"
+  description: "Set the default UFW policy to deny incoming connections"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "deny"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 5.a.vii"
+
+- id: "B.5.a.viii"
+  title: "Ensure ufw is not in use with iptables"
+  description: "Ensure raw iptables are not used simultaneously with UFW to prevent conflicts"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_mixed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 27, Item 5.a.viii"
+# Section 6.a: Configure SSH Server
 - id: "B.6.a.i"
-  title: "Ensure rsyslog is enabled"
-  description: "Ensure rsyslog service is running and enabled"
+  title: "Ensure permissions on /etc/ssh/sshd_config are configured"
+  description: "Secure the sshd_config file by setting appropriate ownership and permissions"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "service_status"
-  service_name: "rsyslog"
-  expected_state: "running"
-  remediate_type: "service_enable"
-  remediate_params:
-    start: true
-    enable: true
-  post_reboot_required: false
-  reference: "Annexure B Page 6, Item 6.a.i"
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.i"
 
+- id: "B.6.a.ii"
+  title: "Ensure permissions on SSH private host key files are configured"
+  description: "Secure SSH private host keys to prevent unauthorized access"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.ii"
+
+- id: "B.6.a.iii"
+  title: "Ensure permissions on SSH public host key files are configured"
+  description: "Secure SSH public host keys by setting appropriate permissions"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.iii"
+
+- id: "B.6.a.iv"
+  title: "Ensure sshd access is configured"
+  description: "Configure AllowUsers, AllowGroups, DenyUsers, or DenyGroups to restrict SSH access"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.iv"
+
+- id: "B.6.a.v"
+  title: "Ensure sshd Banner is configured"
+  description: "Configure the SSH banner to display a legal warning message"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.v"
+
+- id: "B.6.a.vi"
+  title: "Ensure sshd Ciphers are configured"
+  description: "Limit SSH ciphers to strong algorithms only"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.vi"
+
+- id: "B.6.a.vii"
+  title: "Ensure sshd ClientAliveInterval and ClientAliveCountMax are configured"
+  description: "Set idle timeout intervals to disconnect inactive sessions"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.vii"
+
+- id: "B.6.a.viii"
+  title: "Ensure sshd DisableForwarding is enabled"
+  description: "Disable SSH forwarding features (like X11 or TCP forwarding) if not needed"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.viii"
+
+- id: "B.6.a.ix"
+  title: "Ensure sshd GSSAPIAuthentication is disabled"
+  description: "Disable GSSAPI authentication if not required"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.ix"
+
+- id: "B.6.a.x"
+  title: "Ensure sshd HostbasedAuthentication is disabled"
+  description: "Disable host-based authentication to prevent trust-based attacks"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.x"
+
+- id: "B.6.a.xi"
+  title: "Ensure sshd IgnoreRhosts is enabled"
+  description: "Ensure SSH ignores .rhosts and .shosts files"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xi"
+
+- id: "B.6.a.xii"
+  title: "Ensure sshd KexAlgorithms is configured"
+  description: "Limit Key Exchange Algorithms to strong, secure options"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xii"
+
+- id: "B.6.a.xiii"
+  title: "Ensure sshd LoginGraceTime is configured"
+  description: "Set the time allow for successful login to prevent DoS"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xiii"
+
+- id: "B.6.a.xiv"
+  title: "Ensure sshd LogLevel is configured"
+  description: "Set LogLevel to INFO or VERBOSE to capture sufficient audit data"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xiv"
+
+- id: "B.6.a.xv"
+  title: "Ensure sshd MACs are configured"
+  description: "Limit Message Authentication Codes (MACs) to strong algorithms"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xv"
+
+- id: "B.6.a.xvi"
+  title: "Ensure sshd MaxAuthTries is configured"
+  description: "Limit the maximum number of authentication attempts per connection"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xvi"
+
+- id: "B.6.a.xvii"
+  title: "Ensure sshd MaxSessions is configured"
+  description: "Limit the number of open sessions per network connection"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xvii"
+
+- id: "B.6.a.xviii"
+  title: "Ensure sshd MaxStartups is configured"
+  description: "Limit the number of concurrent unauthenticated connections"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xviii"
+
+- id: "B.6.a.xix"
+  title: "Ensure sshd PermitEmptyPasswords is disabled"
+  description: "Prevent logins with empty passwords"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xix"
+
+- id: "B.6.a.xx"
+  title: "Ensure sshd PermitRootLogin is disabled"
+  description: "Disable direct root login via SSH"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xx"
+
+- id: "B.6.a.xxi"
+  title: "Ensure sshd PermitUserEnvironment is disabled"
+  description: "Prevent users from setting environment variables in SSH"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xxi"
+
+- id: "B.6.a.xxii"
+  title: "Ensure sshd UsePAM is enabled"
+  description: "Enable PAM to manage SSH authentication"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.a.xxii"
+
+# Section 6.b: Configure privilege escalation
 - id: "B.6.b.i"
-  title: "Disable IPv6 router advertisements"
-  description: "Ensure IPv6 router advertisements are not accepted"
+  title: "Ensure sudo is installed"
+  description: "Ensure the sudo package is installed for privilege delegation"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "sysctl_check"
-  key: "net.ipv6.conf.all.accept_ra"
-  expected_state:
-    operator: "eq"
-    value: 0
-  remediate_type: "sysctl_set"
-  value: 0
-  post_reboot_required: false
-  reference: "Annexure B Page 6, Item 6.b.i"
+  check_type: "manual"
+  expected_state: "installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.b.i"
 
-- id: "B.7.a.i"
-  title: "Ensure password expiration is 90 days or less"
-  description: "Ensure maximum password age is configured in /etc/login.defs"
+- id: "B.6.b.ii"
+  title: "Ensure sudo commands use pty"
+  description: "Ensure sudo runs commands in a pseudo-terminal (use_pty)"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/login.defs"
-  regex: "^\\s*PASS_MAX_DAYS\\s+(9[1-9]|[1-9][0-9]{2,})"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*PASS_MAX_DAYS\\s+.*"
-  replace_with: "PASS_MAX_DAYS 90"
-  post_reboot_required: false
-  reference: "Annexure B Page 7, Item 7.a.i"
+  check_type: "manual"
+  expected_state: "use_pty"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.b.ii"
+
+- id: "B.6.b.iii"
+  title: "Ensure sudo log file exists"
+  description: "Configure sudo to log events to a custom log file"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "exists"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.b.iii"
+
+- id: "B.6.b.iv"
+  title: "Ensure users must provide password for privilege escalation"
+  description: "Ensure 'nopasswd' is not used in sudoers"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "password_required"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.b.iv"
+
+- id: "B.6.b.v"
+  title: "Ensure re-authentication for privilege escalation is not disabled globally"
+  description: "Ensure credential caching timeout is not disabled"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.b.v"
+
+- id: "B.6.b.vi"
+  title: "Ensure sudo authentication timeout is configured correctly"
+  description: "Configure the timestamp_timeout for sudo sessions"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.b.vi"
+
+- id: "B.6.b.vii"
+  title: "Ensure access to the su command is restricted"
+  description: "Restrict usage of the su command to the wheel group or specific users"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "restricted"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.b.vii"
+
+# Section 6.c.i: Configure PAM software packages
+- id: "B.6.c.i.1"
+  title: "Ensure latest version of pam is installed"
+  description: "Install the latest updates for the PAM library"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "latest_version"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.c.i.1"
+
+- id: "B.6.c.i.2"
+  title: "Ensure libpam-modules is installed"
+  description: "Install the libpam-modules package"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.c.i.2"
+
+- id: "B.6.c.i.3"
+  title: "Ensure libpam-pwquality is installed"
+  description: "Install the libpam-pwquality package for password strength checking"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 28, Item 6.c.i.3"
+
+# Section 6.c.ii: Configure pam-auth-update profiles
+- id: "B.6.c.ii.1"
+  title: "Ensure pam_unix module is enabled"
+  description: "Enable the pam_unix module for standard authentication"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.ii.1"
+
+- id: "B.6.c.ii.2"
+  title: "Ensure pam_faillock module is enabled"
+  description: "Enable the pam_faillock module to lock accounts after failed attempts"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.ii.2"
+
+- id: "B.6.c.ii.3"
+  title: "Ensure pam_pwquality module is enabled"
+  description: "Enable the pam_pwquality module for password quality enforcement"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.ii.3"
+
+- id: "B.6.c.ii.4"
+  title: "Ensure pam_pwhistory module is enabled"
+  description: "Enable the pam_pwhistory module to prevent password reuse"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.ii.4"
+
+# Section 6.c.iii: Configure pam_faillock module
+- id: "B.6.c.iii.1"
+  title: "Ensure password failed attempts lockout is configured"
+  description: "Set the number of failed attempts before lockout (deny)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iii.1"
+
+- id: "B.6.c.iii.2"
+  title: "Ensure password unlock time is configured"
+  description: "Set the duration for which an account remains locked (unlock_time)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iii.2"
+
+- id: "B.6.c.iii.3"
+  title: "Ensure password failed attempts lockout includes root account"
+  description: "Ensure even_deny_root is set to lock the root account on failures"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "includes_root"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iii.3"
+
+# Section 6.c.iv: Configure pam_pwquality module
+- id: "B.6.c.iv.1"
+  title: "Ensure password number of changed characters is configured"
+  description: "Enforce a minimum number of character changes (difok)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iv.1"
+
+- id: "B.6.c.iv.2"
+  title: "Ensure minimum password length is configured"
+  description: "Enforce a minimum password length (minlen)"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iv.2"
+
+- id: "B.6.c.iv.3"
+  title: "Ensure password same consecutive characters is configured"
+  description: "Limit the number of same consecutive characters (maxclassrepeat)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iv.3"
+
+- id: "B.6.c.iv.4"
+  title: "Ensure password maximum sequential characters is configured"
+  description: "Limit the number of sequential characters (maxsequence)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iv.4"
+
+- id: "B.6.c.iv.5"
+  title: "Ensure password dictionary check is enabled"
+  description: "Enable dictionary checking to prevent common words"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iv.5"
+
+- id: "B.6.c.iv.6"
+  title: "Ensure password quality checking is enforced"
+  description: "Ensure enforcement of password quality settings (enforce_for_root)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enforced"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iv.6"
+
+- id: "B.6.c.iv.7"
+  title: "Ensure password quality is enforced for the root user"
+  description: "Ensure root user is also subject to password quality checks"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enforced_root"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.iv.7"
+
+# Section 6.c.v: Configure pam_pwhistory module
+- id: "B.6.c.v.1"
+  title: "Ensure password history remember is configured"
+  description: "Set the number of previous passwords to remember (remember)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.v.1"
+
+- id: "B.6.c.v.2"
+  title: "Ensure password history is enforced for the root user"
+  description: "Ensure password history is also enforced for root (enforce_for_root)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enforced_root"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.v.2"
+
+- id: "B.6.c.v.3"
+  title: "Ensure pam_pwhistory includes use_authtok"
+  description: "Use the use_authtok option to enforce the previous password check"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "includes_use_authtok"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 6.c.v.3"
+# Section 7.a: Configure shadow password suite parameters
+- id: "B.7.a.i"
+  title: "Ensure password expiration is configured"
+  description: "Configure password expiration limits to force periodic password changes"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.i"
 
 - id: "B.7.a.ii"
-  title: "Ensure minimum days between password changes"
-  description: "Ensure minimum password age is 7 days or more"
-  platform: "linux"
-  severity: "low"
-  reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/login.defs"
-  regex: "^\\s*PASS_MIN_DAYS\\s+[0-6]\\s*$"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*PASS_MIN_DAYS\\s+.*"
-  replace_with: "PASS_MIN_DAYS 7"
-  post_reboot_required: false
-  reference: "Annexure B Page 7, Item 7.a.ii"
-
-- id: "B.7.b.i"
-  title: "Ensure password warning age is 7 or more"
-  description: "Ensure password expiration warning days is configured"
-  platform: "linux"
-  severity: "low"
-  reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/login.defs"
-  regex: "^\\s*PASS_WARN_AGE\\s+[0-6]\\s*$"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*PASS_WARN_AGE\\s+.*"
-  replace_with: "PASS_WARN_AGE 7"
-  post_reboot_required: false
-  reference: "Annexure B Page 7, Item 7.b.i"
-
-- id: "B.8.a.i"
-  title: "Ensure default umask is 027 or more restrictive"
-  description: "Ensure default user umask is configured in /etc/profile"
+  title: "Ensure minimum password days is configured"
+  description: "Configure the minimum number of days between password changes"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "file_regex"
-  target_file: "/etc/profile"
-  regex: "^\\s*umask\\s+(00[0-6]|0[0-1][0-7])"
-  remediate_type: "file_replace"
-  replace_regex: "^\\s*umask\\s+.*"
-  replace_with: "umask 027"
-  post_reboot_required: false
-  reference: "Annexure B Page 8, Item 8.a.i"
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.ii"
 
-- id: "B.8.b.i"
-  title: "Ensure source routed packets are not accepted"
-  description: "Ensure source routed packets are disabled"
+- id: "B.7.a.iii"
+  title: "Ensure password expiration warning days is configured"
+  description: "Configure the warning period before a password expires"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.iii"
+
+- id: "B.7.a.iv"
+  title: "Ensure strong password hashing algorithm is configured"
+  description: "Ensure passwords are hashed using a strong algorithm (e.g., SHA-512)"
   platform: "linux"
   severity: "high"
   reversible: true
-  check_type: "sysctl_check"
-  key: "net.ipv4.conf.all.accept_source_route"
-  expected_state:
-    operator: "eq"
-    value: 0
-  remediate_type: "sysctl_set"
-  value: 0
-  post_reboot_required: false
-  reference: "Annexure B Page 8, Item 8.b.i"
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.iv"
 
-- id: "B.9.a.i"
-  title: "Ensure suspicious packets are logged"
-  description: "Ensure martian packets are logged"
-  platform: "linux"
-  severity: "low"
-  reversible: true
-  check_type: "sysctl_check"
-  key: "net.ipv4.conf.all.log_martians"
-  expected_state:
-    operator: "eq"
-    value: 1
-  remediate_type: "sysctl_set"
-  value: 1
-  post_reboot_required: false
-  reference: "Annexure B Page 9, Item 9.a.i"
-
-- id: "B.9.b.i"
-  title: "Ensure broadcast ICMP requests are ignored"
-  description: "Ensure ICMP echo requests to broadcast are ignored"
+- id: "B.7.a.v"
+  title: "Ensure inactive password lock is configured"
+  description: "Lock accounts that have been inactive for a specified period after password expiration"
   platform: "linux"
   severity: "medium"
   reversible: true
-  check_type: "sysctl_check"
-  key: "net.ipv4.icmp_echo_ignore_broadcasts"
-  expected_state:
-    operator: "eq"
-    value: 1
-  remediate_type: "sysctl_set"
-  value: 1
-  post_reboot_required: false
-  reference: "Annexure B Page 9, Item 9.b.i"
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.v"
+
+- id: "B.7.a.vi"
+  title: "Ensure all users last password change date is in the past"
+  description: "Verify that there are no users with a password change date in the future"
+  platform: "linux"
+  severity: "low"
+  reversible: true
+  check_type: "manual"
+  expected_state: "in_past"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.vi"
+
+- id: "B.7.a.vii"
+  title: "Ensure root is the only UID 0 account"
+  description: "Verify that the root account is the only account with UID 0"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "root_only"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.vii"
+
+- id: "B.7.a.viii"
+  title: "Ensure root is the only GID 0 account"
+  description: "Verify that the root account is the only account with GID 0"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "root_only"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.viii"
+
+- id: "B.7.a.ix"
+  title: "Ensure group root is the only GID 0 group"
+  description: "Verify that the root group is the only group with GID 0"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "root_only"
+  remediate_type: "manual"
+  reference: "Annexure B Page 29, Item 7.a.ix"
+
+- id: "B.7.a.x"
+  title: "Ensure root account access is controlled"
+  description: "Ensure usage of the root account is restricted to the console or via sudo"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "controlled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 7.a.x"
+
+- id: "B.7.a.xi"
+  title: "Ensure root path integrity"
+  description: "Ensure the root PATH variable does not contain insecure directories"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "integrity_verified"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 7.a.xi"
+
+- id: "B.7.a.xii"
+  title: "Ensure root user umask is configured"
+  description: "Configure the default umask for the root user"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 7.a.xii"
+
+- id: "B.7.a.xiii"
+  title: "Ensure system accounts do not have a valid login shell"
+  description: "Ensure system accounts are assigned nologin or false shells"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "no_login_shell"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 7.a.xiii"
+
+- id: "B.7.a.xiv"
+  title: "Ensure accounts without a valid login shell are locked"
+  description: "Lock accounts that are not intended for interactive login"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "locked"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 7.a.xiv"
+
+# Section 7.b: Configure user default environment
+- id: "B.7.b.i"
+  title: "Ensure nologin is not listed in /etc/shells"
+  description: "Ensure the nologin shell is not included in the valid shells list"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_listed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 7.b.i"
+
+- id: "B.7.b.ii"
+  title: "Ensure default user shell timeout is configured"
+  description: "Configure the TMOUT environment variable to auto-logout inactive shells"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 7.b.ii"
+
+- id: "B.7.b.iii"
+  title: "Ensure default user umask is configured"
+  description: "Configure the default umask for standard users"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 7.b.iii"
+
+  # Section 8.a.i: Configure systemd-journald service
+- id: "B.8.a.i.1"
+  title: "Ensure journald service is enabled and active"
+  description: "Ensure the systemd-journald service is running to capture system logs"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled_active"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.i.1"
+
+- id: "B.8.a.i.2"
+  title: "Ensure journald log file access is configured"
+  description: "Configure access permissions for journald log files"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.i.2"
+
+- id: "B.8.a.i.3"
+  title: "Ensure journald log file rotation is configured"
+  description: "Configure log rotation to prevent disk saturation"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.i.3"
+
+- id: "B.8.a.i.4"
+  title: "Ensure only one logging system is in use"
+  description: "Prevent conflicts by ensuring only one primary logging system is active"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "single_system"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.i.4"
+
+# Section 8.a.ii: Configure rsyslog
+- id: "B.8.a.ii.1"
+  title: "Ensure rsyslog is installed"
+  description: "Install the rsyslog package for system logging"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.ii.1"
+
+- id: "B.8.a.ii.2"
+  title: "Ensure rsyslog service is enabled and active"
+  description: "Ensure the rsyslog service is running"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled_active"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.ii.2"
+
+- id: "B.8.a.ii.3"
+  title: "Ensure journald is configured to send logs to rsyslog"
+  description: "Forward journald logs to rsyslog for centralized management"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.ii.3"
+
+- id: "B.8.a.ii.4"
+  title: "Ensure rsyslog log file creation mode is configured"
+  description: "Set default file permissions for new log files"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.ii.4"
+
+- id: "B.8.a.ii.5"
+  title: "Ensure rsyslog logging is configured"
+  description: "Configure rsyslog rules to capture necessary events"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.ii.5"
+
+- id: "B.8.a.ii.6"
+  title: "Ensure rsyslog is configured to send logs to a remote log host"
+  description: "Offload logs to a remote server for security and backup"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.ii.6"
+
+- id: "B.8.a.ii.7"
+  title: "Ensure rsyslog is not configured to receive logs from a remote client"
+  description: "Disable remote log reception if not acting as a log server"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "disabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.ii.7"
+
+- id: "B.8.a.ii.8"
+  title: "Ensure logrotate is configured"
+  description: "Configure logrotate to manage log file sizes and retention"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.ii.8"
+
+# Section 8.a.iii: Configure Logfiles
+- id: "B.8.a.iii.1"
+  title: "Ensure access to all logfiles has been configured"
+  description: "Restrict permissions on all log files to authorized users only"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.a.iii.1"
+
+# Section 8.b: System Auditing (auditd)
+- id: "B.8.b.i.1"
+  title: "Ensure auditd packages are installed"
+  description: "Install auditd to enable system auditing"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.b.i.1"
+
+- id: "B.8.b.i.2"
+  title: "Ensure auditd service is enabled and active"
+  description: "Ensure the auditd service is running"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled_active"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.b.i.2"
+
+- id: "B.8.b.i.3"
+  title: "Ensure auditing for processes that start prior to auditd is enabled"
+  description: "Enable auditing kernel parameter (audit=1) at boot"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "enabled"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.b.i.3"
+
+- id: "B.8.b.i.4"
+  title: "Ensure audit_backlog_limit is sufficient"
+  description: "Increase the audit backlog limit to prevent event loss"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "sufficient"
+  remediate_type: "manual"
+  reference: "Annexure B Page 30, Item 8.b.i.4"
+
+# Section 8.c: Configure Data Retention
+- id: "B.8.c.i"
+  title: "Ensure audit log storage size is configured"
+  description: "Configure max_log_file to manage storage usage"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.c.i"
+
+- id: "B.8.c.ii"
+  title: "Ensure audit logs are not automatically deleted"
+  description: "Configure max_log_file_action to keep logs"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "keep_logs"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.c.ii"
+
+- id: "B.8.c.iii"
+  title: "Ensure system is disabled when audit logs are full"
+  description: "Configure action (e.g., suspend/halt) when disk is full to preserve audit trail"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.c.iii"
+
+- id: "B.8.c.iv"
+  title: "Ensure system warns when audit logs are low on space"
+  description: "Configure admin_space_left_action to warn administrators"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.c.iv"
+
+# Section 8.d: Configure auditd Rules
+- id: "B.8.d.i"
+  title: "Ensure changes to system administration scope (sudoers) is collected"
+  description: "Audit changes to /etc/sudoers and /etc/sudoers.d"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.i"
+
+- id: "B.8.d.ii"
+  title: "Ensure actions as another user are always logged"
+  description: "Audit user switching and privilege escalation"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "logged"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.ii"
+
+- id: "B.8.d.iii"
+  title: "Ensure events that modify the sudo log file are collected"
+  description: "Audit writes to the sudo log file"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.iii"
+
+- id: "B.8.d.iv"
+  title: "Ensure events that modify date and time information are collected"
+  description: "Audit changes to system time (adjtimex, settimeofday)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.iv"
+
+- id: "B.8.d.v"
+  title: "Ensure events that modify the system's network environment are collected"
+  description: "Audit network configuration changes (sethostname, setdomainname)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.v"
+
+- id: "B.8.d.vi"
+  title: "Ensure use of privileged commands are collected"
+  description: "Audit execution of SUID/SGID binaries"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.vi"
+
+- id: "B.8.d.vii"
+  title: "Ensure unsuccessful file access attempts are collected"
+  description: "Audit failed file open/access attempts (EACCES, EPERM)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.vii"
+
+- id: "B.8.d.viii"
+  title: "Ensure events that modify user/group information are collected"
+  description: "Audit changes to /etc/passwd, /etc/group, etc."
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.viii"
+
+- id: "B.8.d.ix"
+  title: "Ensure discretionary access control permission modification events are collected"
+  description: "Audit chmod, chown, and similar system calls"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.ix"
+
+- id: "B.8.d.x"
+  title: "Ensure successful file system mounts are collected"
+  description: "Audit mount and umount system calls"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.x"
+
+- id: "B.8.d.xi"
+  title: "Ensure session initiation information is collected"
+  description: "Audit session starts (utmp, wtmp, btmp)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xi"
+
+- id: "B.8.d.xii"
+  title: "Ensure login and logout events are collected"
+  description: "Audit login/logout events via faillog/lastlog"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xii"
+
+- id: "B.8.d.xiii"
+  title: "Ensure file deletion events by users are collected"
+  description: "Audit unlink and rename system calls"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xiii"
+
+- id: "B.8.d.xiv"
+  title: "Ensure events that modify the system's Mandatory Access Controls are collected"
+  description: "Audit changes to SELinux or AppArmor configurations"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xiv"
+
+- id: "B.8.d.xv"
+  title: "Ensure successful and unsuccessful attempts to use the chcon command are collected"
+  description: "Audit use of the chcon command"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xv"
+
+- id: "B.8.d.xvi"
+  title: "Ensure successful and unsuccessful attempts to use the setfacl command are collected"
+  description: "Audit use of the setfacl command"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xvi"
+
+- id: "B.8.d.xvii"
+  title: "Ensure successful and unsuccessful attempts to use the chacl command are collected"
+  description: "Audit use of the chacl command"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xvii"
+
+- id: "B.8.d.xviii"
+  title: "Ensure successful and unsuccessful attempts to use the usermod command are collected"
+  description: "Audit use of the usermod command"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xviii"
+
+- id: "B.8.d.xix"
+  title: "Ensure kernel module loading unloading and modification is collected"
+  description: "Audit insmod, rmmod, modprobe calls"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "collected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xix"
+
+- id: "B.8.d.xx"
+  title: "Ensure the audit configuration is immutable"
+  description: "Set the audit configuration to immutable (audit_backlog_limit setting)"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "immutable"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xx"
+
+- id: "B.8.d.xxi"
+  title: "Ensure the running and on disk configuration is the same"
+  description: "Verify that runtime audit rules match the on-disk configuration"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "consistent"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.d.xxi"
+
+# Section 8.e: Configure auditd File Access
+- id: "B.8.e.i"
+  title: "Ensure audit log files mode is configured"
+  description: "Configure permissions (e.g., 0600) for audit logs"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.e.i"
+
+- id: "B.8.e.ii"
+  title: "Ensure audit log files owner is configured"
+  description: "Ensure audit logs are owned by root"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.e.ii"
+
+- id: "B.8.e.iii"
+  title: "Ensure audit log files group owner is configured"
+  description: "Ensure audit logs are group-owned by root"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.e.iii"
+
+- id: "B.8.e.iv"
+  title: "Ensure the audit log file directory mode is configured"
+  description: "Configure permissions for the audit log directory"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.e.iv"
+
+- id: "B.8.e.v"
+  title: "Ensure audit configuration files mode is configured"
+  description: "Configure permissions for auditd.conf and rules"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.e.v"
+
+- id: "B.8.e.vi"
+  title: "Ensure audit configuration files owner is configured"
+  description: "Ensure audit config files are owned by root"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 31, Item 8.e.vi"
+
+- id: "B.8.e.vii"
+  title: "Ensure audit configuration files group owner is configured"
+  description: "Ensure audit config files are group-owned by root"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 8.e.vii"
+
+- id: "B.8.e.viii"
+  title: "Ensure audit tools mode is configured"
+  description: "Configure permissions for audit tools (auditctl, aureport, etc.)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 8.e.viii"
+
+- id: "B.8.e.ix"
+  title: "Ensure audit tools owner is configured"
+  description: "Ensure audit tools are owned by root"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 8.e.ix"
+
+- id: "B.8.e.x"
+  title: "Ensure audit tools group owner is configured"
+  description: "Ensure audit tools are group-owned by root"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 8.e.x"
+
+# Section 8.f: Configure Integrity Checking
+- id: "B.8.f.i"
+  title: "Ensure AIDE is installed"
+  description: "Install AIDE (Advanced Intrusion Detection Environment) for file integrity checking"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "installed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 8.f.i"
+
+- id: "B.8.f.ii"
+  title: "Ensure filesystem integrity is regularly checked"
+  description: "Schedule regular execution of AIDE checks (e.g., via cron)"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "checked_regularly"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 8.f.ii"
+
+- id: "B.8.f.iii"
+  title: "Ensure cryptographic mechanisms are used to protect the integrity of audit tools"
+  description: "Verify integrity of audit tools using AIDE or similar mechanisms"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "protected"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 8.f.iii"
+
+  # Section 9.a: System File Permissions
+- id: "B.9.a.i"
+  title: "Ensure permissions on /etc/passwd are configured"
+  description: "Secure permissions (e.g., 644, owned by root) for /etc/passwd"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.i"
+
+- id: "B.9.a.ii"
+  title: "Ensure permissions on /etc/passwd- are configured"
+  description: "Secure permissions for the password backup file /etc/passwd-"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.ii"
+
+- id: "B.9.a.iii"
+  title: "Ensure permissions on /etc/group are configured"
+  description: "Secure permissions (e.g., 644, owned by root) for /etc/group"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.iii"
+
+- id: "B.9.a.iv"
+  title: "Ensure permissions on /etc/group- are configured"
+  description: "Secure permissions for the group backup file /etc/group-"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.iv"
+
+- id: "B.9.a.v"
+  title: "Ensure permissions on /etc/shadow are configured"
+  description: "Secure permissions (e.g., 640, owned by root:shadow) for /etc/shadow"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.v"
+
+- id: "B.9.a.vi"
+  title: "Ensure permissions on /etc/shadow- are configured"
+  description: "Secure permissions for the shadow backup file /etc/shadow-"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.vi"
+
+- id: "B.9.a.vii"
+  title: "Ensure permissions on /etc/gshadow are configured"
+  description: "Secure permissions (e.g., 640, owned by root:shadow) for /etc/gshadow"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.vii"
+
+- id: "B.9.a.viii"
+  title: "Ensure permissions on /etc/gshadow- are configured"
+  description: "Secure permissions for the gshadow backup file /etc/gshadow-"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.viii"
+
+- id: "B.9.a.ix"
+  title: "Ensure permissions on /etc/shells are configured"
+  description: "Secure permissions for the /etc/shells file"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.ix"
+
+- id: "B.9.a.x"
+  title: "Ensure permissions on /etc/security/opasswd are configured"
+  description: "Secure permissions for the old password history file"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.x"
+
+- id: "B.9.a.xi"
+  title: "Ensure world writable files and directories are secured"
+  description: "Scan for and secure any files or directories that are world-writable"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "secured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xi"
+
+- id: "B.9.a.xii"
+  title: "Ensure no files or directories without an owner and a group exist"
+  description: "Identify and fix unowned files or directories"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "none_exist"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xii"
+
+- id: "B.9.a.xiii"
+  title: "Ensure SUID and SGID files are reviewed"
+  description: "Review files with SUID/SGID bits set to minimize privilege escalation risks"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "reviewed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xiii"
+
+# Section 9.a (Continued): Local User and Group Settings
+- id: "B.9.a.xiv"
+  title: "Ensure accounts in /etc/passwd use shadowed passwords"
+  description: "Verify that ‘x’ is used in the password field of /etc/passwd"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "shadowed"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xiv"
+
+- id: "B.9.a.xv"
+  title: "Ensure /etc/shadow password fields are not empty"
+  description: "Ensure no accounts have empty passwords in the shadow file"
+  platform: "linux"
+  severity: "high"
+  reversible: true
+  check_type: "manual"
+  expected_state: "not_empty"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xv"
+
+- id: "B.9.a.xvi"
+  title: "Ensure all groups in /etc/passwd exist in /etc/group"
+  description: "Verify consistency between passwd and group files"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "consistent"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xvi"
+
+- id: "B.9.a.xvii"
+  title: "Ensure shadow group is empty"
+  description: "Ensure no users are assigned to the shadow group"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "empty"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xvii"
+
+- id: "B.9.a.xviii"
+  title: "Ensure no duplicate UIDs exist"
+  description: "Verify that all User IDs (UIDs) are unique"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "unique"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xviii"
+
+- id: "B.9.a.xix"
+  title: "Ensure no duplicate GIDs exist"
+  description: "Verify that all Group IDs (GIDs) are unique"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "unique"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xix"
+
+- id: "B.9.a.xx"
+  title: "Ensure no duplicate user names exist"
+  description: "Verify that all usernames are unique"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "unique"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xx"
+
+- id: "B.9.a.xxi"
+  title: "Ensure no duplicate group names exist"
+  description: "Verify that all group names are unique"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "unique"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xxi"
+
+- id: "B.9.a.xxii"
+  title: "Ensure local interactive user home directories are configured"
+  description: "Ensure all interactive users have valid home directories assigned"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xxii"
+
+- id: "B.9.a.xxiii"
+  title: "Ensure local interactive user dot files access is configured"
+  description: "Secure access to dot files (e.g., .bashrc) in user home directories"
+  platform: "linux"
+  severity: "medium"
+  reversible: true
+  check_type: "manual"
+  expected_state: "configured"
+  remediate_type: "manual"
+  reference: "Annexure B Page 32, Item 9.a.xxiii"

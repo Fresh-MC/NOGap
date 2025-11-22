@@ -2458,6 +2458,7 @@ dependencies = [
  "crossbeam-channel",
  "encoding_rs",
  "hex",
+ "libc",
  "rand 0.8.5",
  "regex",
  "rsa",

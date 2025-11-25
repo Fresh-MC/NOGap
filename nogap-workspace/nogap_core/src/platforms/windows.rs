@@ -496,8 +496,20 @@ impl Registry for RealRegistry {
 
         let (hive_name, subkey) = split_registry_path(path)?;
         let hive = open_hive(hive_name)?;
-        let key = hive.open_subkey_with_flags(subkey, KEY_WRITE)?;
-        key.set_value(value_name, &value)?;
+        
+        // Try to open existing key, if it doesn't exist, create it
+        let key = match hive.open_subkey_with_flags(subkey, KEY_WRITE) {
+            Ok(k) => k,
+            Err(_) => {
+                // Key doesn't exist, create it
+                hive.create_subkey(subkey)
+                    .map_err(|e| format!("Failed to create registry key {}: {}", path, e))?
+                    .0
+            }
+        };
+        
+        key.set_value(value_name, &value)
+            .map_err(|e| format!("Failed to set registry value: {}", e))?;
         Ok(())
     }
 
@@ -516,8 +528,20 @@ impl Registry for RealRegistry {
 
         let (hive_name, subkey) = split_registry_path(path)?;
         let hive = open_hive(hive_name)?;
-        let key = hive.open_subkey_with_flags(subkey, KEY_WRITE)?;
-        key.set_value(value_name, &value)?;
+        
+        // Try to open existing key, if it doesn't exist, create it
+        let key = match hive.open_subkey_with_flags(subkey, KEY_WRITE) {
+            Ok(k) => k,
+            Err(_) => {
+                // Key doesn't exist, create it
+                hive.create_subkey(subkey)
+                    .map_err(|e| format!("Failed to create registry key {}: {}", path, e))?
+                    .0
+            }
+        };
+        
+        key.set_value(value_name, &value)
+            .map_err(|e| format!("Failed to set registry value: {}", e))?;
         Ok(())
     }
 }

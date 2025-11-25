@@ -258,6 +258,9 @@
     </div>
 
     <script>
+        // Use Tauri 2.x global API
+        const invoke = window.__TAURI__.core.invoke;
+
         // DOM elements
         const driveList = document.getElementById('driveList');
         const preview = document.getElementById('preview');
@@ -303,8 +306,8 @@
             `;
 
             try {
-                // Get preview
-                const previewData = await window.__TAURI__.core.invoke('cmd_preview_repo', { repoPath: drivePath });
+                // Get preview using Tauri global API
+                const previewData = await invoke('cmd_preview_repo', { repoPath: drivePath });
 
                 // Build preview display
                 let previewHtml = `
@@ -342,11 +345,11 @@
         // Load drives
         async function loadDrives() {
             try {
-                // Get all drives
-                const allDrives = await window.__TAURI__.core.invoke('cmd_list_all_drives');
+                // Get all drives using Tauri global API
+                const allDrives = await invoke('cmd_list_all_drives');
                 
-                // Get repos
-                const repos = await window.__TAURI__.core.invoke('cmd_scan_usb_repos');
+                // Get repos using Tauri global API
+                const repos = await invoke('cmd_scan_usb_repos');
 
                 if (allDrives.length === 0) {
                     driveList.innerHTML = `

@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::io::Write;
 
 /// Trait for abstracting secedit.exe operations to enable testing
 pub trait SeceditExecutor {
@@ -18,7 +19,10 @@ impl SeceditExecutor for RealSeceditExecutor {
     fn export_security_policy(&self) -> Result<String, Box<dyn Error>> {
         use std::fs;
         use std::process::Command;
+        use std::os::windows::process::CommandExt;
         use tempfile::NamedTempFile;
+
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
 
         // Create unique temp file for export
         let temp_file = NamedTempFile::new()
@@ -33,6 +37,7 @@ impl SeceditExecutor for RealSeceditExecutor {
                 export_path.to_str().unwrap(),
                 "/quiet",
             ])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| format!("Failed to execute secedit.exe: {}", e))?;
 
@@ -74,7 +79,10 @@ impl SeceditExecutor for RealSeceditExecutor {
 
     fn configure_security_policy(&self, inf_content: &str) -> Result<(), Box<dyn Error>> {
         use std::process::Command;
+        use std::os::windows::process::CommandExt;
         use tempfile::NamedTempFile;
+
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
 
         // Create unique temp files using NamedTempFile
         let mut inf_temp = NamedTempFile::new()
@@ -101,6 +109,7 @@ impl SeceditExecutor for RealSeceditExecutor {
                 inf_path.to_str().unwrap(),
                 "/quiet",
             ])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| format!("Failed to execute secedit.exe: {}", e))?;
 

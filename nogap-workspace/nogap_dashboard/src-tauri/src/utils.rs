@@ -29,10 +29,27 @@ pub fn run_command_safe(cmd: &str, args: &[&str]) -> Result<std::process::Output
         return Err(anyhow::anyhow!("first argument is empty"));
     }
 
-    let output = Command::new(cmd)
-        .args(args)
-        .output()
-        .map_err(|e| anyhow::anyhow!("failed to execute '{}': {}", cmd, e))?;
-
-    Ok(output)
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        
+        let output = Command::new(cmd)
+            .args(args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| anyhow::anyhow!("failed to execute '{}': {}", cmd, e))?;
+        
+        Ok(output)
+    }
+    
+    #[cfg(not(target_os = "windows"))]
+    {
+        let output = Command::new(cmd)
+            .args(args)
+            .output()
+            .map_err(|e| anyhow::anyhow!("failed to execute '{}': {}", cmd, e))?;
+        
+        Ok(output)
+    }
 }

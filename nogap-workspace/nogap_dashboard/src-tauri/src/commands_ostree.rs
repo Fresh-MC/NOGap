@@ -6,7 +6,7 @@ use nogap_core::ostree_lite::{
     install_manifest, export_commit_to_target, OstreeError
 };
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Preview information for a USB repository before import
 #[derive(Debug, Serialize, Deserialize)]
@@ -55,22 +55,71 @@ fn err_to_string(e: OstreeError) -> String {
     format!("{}", e)
 }
 
-/// Scan for USB repositories containing aegis_repo directories
+/// Scan for USB repositories containing aegis_repo directories or configs/policies.yaml
 ///
 /// Returns a list of USB repository paths as strings.
 #[tauri::command]
 pub async fn cmd_scan_usb_repos() -> Result<Vec<String>, String> {
     log::info!("Scanning for USB repositories...");
     
-    let repos = discover_usb_repos()
+    // First, try to find traditional aegis_repo structures
+    let mut repos = discover_usb_repos()
         .map_err(err_to_string)?;
+    
+    // Also scan for simple configs/policies.yaml structure
+    #[cfg(target_os = "windows")]
+    {
+        for drive_letter in b'D'..=b'Z' {
+            let drive_path = format!("{}:\\", drive_letter as char);
+            let config_path = std::path::Path::new(&drive_path).join("configs").join("policies.yaml");
+            
+            if config_path.exists() {
+                let drive_pathbuf = std::path::PathBuf::from(&drive_path);
+                // Only add if not already in list
+                if !repos.contains(&drive_pathbuf) {
+                    repos.push(drive_pathbuf);
+                }
+            }
+        }
+    }
+    
+    #[cfg(target_os = "linux")]
+    {
+        let mount_points = vec!["/media", "/mnt", "/run/media"];
+        for mount_base in mount_points {
+            if let Ok(entries) = std::fs::read_dir(mount_base) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        let config_path = path.join("configs").join("policies.yaml");
+                        if config_path.exists() && !repos.contains(&path) {
+                            repos.push(path.clone());
+                        }
+                        
+                        // Check subdirectories
+                        if let Ok(sub_entries) = std::fs::read_dir(&path) {
+                            for sub_entry in sub_entries.flatten() {
+                                let sub_path = sub_entry.path();
+                                if sub_path.is_dir() {
+                                    let config_path = sub_path.join("configs").join("policies.yaml");
+                                    if config_path.exists() && !repos.contains(&sub_path) {
+                                        repos.push(sub_path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     
     let repo_strings: Vec<String> = repos
         .into_iter()
         .map(|p| p.to_string_lossy().to_string())
         .collect();
     
-    log::info!("Found {} USB repositories", repo_strings.len());
+    log::info!("Found {} USB repositories/drives", repo_strings.len());
     Ok(repo_strings)
 }
 
@@ -80,16 +129,35 @@ pub async fn cmd_scan_usb_repos() -> Result<Vec<String>, String> {
 /// without actually importing any objects.
 ///
 /// # Arguments
-/// * `repo_path` - Path to the USB repository root (containing aegis_repo/)
+/// * `repo_path` - Path to the USB repository root (containing aegis_repo/ or configs/policies.yaml)
 #[tauri::command]
 pub async fn cmd_preview_repo(repo_path: String) -> Result<ImportPreview, String> {
     log::info!("Previewing repository: {}", repo_path);
     
     let repo_root = PathBuf::from(&repo_path);
+    
+    // Check if this is a simple configs/policies.yaml structure
+    let config_path = repo_root.join("configs").join("policies.yaml");
+    if config_path.exists() {
+        // This is a simple policy drive, not an AegisPack repository
+        let metadata = std::fs::metadata(&config_path)
+            .map_err(|e| format!("Failed to read policies.yaml: {}", e))?;
+        
+        return Ok(ImportPreview {
+            version: 0,
+            objects_count: 1,
+            total_size: metadata.len(),
+            repo_path: repo_path.clone(),
+            verified: true,
+            verification_msg: format!("✓ Ready - Found policies.yaml ({} bytes)", metadata.len()),
+        });
+    }
+    
+    // Check for traditional aegis_repo structure
     let aegis_repo = repo_root.join("aegis_repo");
     
     if !aegis_repo.exists() || !aegis_repo.is_dir() {
-        return Err(format!("Invalid repository: aegis_repo/ not found at {}", repo_path));
+        return Err(format!("No 'configs/policies.yaml' or 'aegis_repo/' found on this drive"));
     }
     
     // Read manifest and signature from USB
@@ -273,12 +341,13 @@ pub async fn cmd_list_all_drives() -> Result<Vec<String>, String> {
     #[cfg(target_os = "windows")]
     {
         use std::ffi::OsString;
-        use std::os::windows::ffi::OsStringExt;
+        use std::os::windows::ffi::OsStrExt;
         
         // Enumerate drive letters from D: to Z:
         for letter in b'D'..=b'Z' {
             let drive_path = format!("{}:\\", letter as char);
             let drive_os_string: Vec<u16> = OsString::from(&drive_path)
+                .as_os_str()
                 .encode_wide()
                 .chain(std::iter::once(0))
                 .collect();
@@ -293,8 +362,8 @@ pub async fn cmd_list_all_drives() -> Result<Vec<String>, String> {
                 if drive_type == 2 || drive_type == 3 {
                     let path = PathBuf::from(&drive_path);
                     if path.exists() && path.is_dir() {
-                        drives.push(drive_path);
                         log::debug!("Found drive: {}", drive_path);
+                        drives.push(drive_path);
                     }
                 }
             }

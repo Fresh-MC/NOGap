@@ -97,13 +97,27 @@ fn cmd_require_elevation() -> Result<(), String> {
         .map_err(|e| format!("Admin privilege required: {}", e))
 }
 
-// Load policies from YAML/JSON
+// Get current operating system
+#[tauri::command]
+fn get_current_os() -> Result<String, String> {
+    let os = std::env::consts::OS;
+    match os {
+        "windows" => Ok("windows".to_string()),
+        "linux" => Ok("linux".to_string()),
+        "macos" => Ok("linux".to_string()), // Treat macOS as Unix-like
+        other => Ok(other.to_string())
+    }
+}
+
+// Load policies from YAML/JSON (filtered by current OS)
 #[tauri::command]
 fn load_policies(app_handle: tauri::AppHandle) -> Result<Vec<Policy>, String> {
     let full_policies = load_full_policies(&app_handle)?;
+    let current_os = get_current_os()?;
 
     let policies = full_policies
         .into_iter()
+        .filter(|fp| fp.platform.to_lowercase() == current_os.to_lowercase())
         .map(|fp| Policy {
             id: fp.id,
             title: fp.title,
@@ -124,8 +138,20 @@ fn load_full_policies(_app_handle: &tauri::AppHandle) -> Result<Vec<FullPolicy>,
     // Use standardized policy path resolution from nogap_core
     let policies_path = nogap_core::policy_parser::resolve_policy_path();
 
+    // Check if the path exists before trying to read
+    if !policies_path.exists() {
+        return Err(format!(
+            "Policy file not found at: {:?}\n\n\
+            Please ensure one of the following:\n\
+            1. Insert the NoGap USB drive containing configs/policies.yaml\n\
+            2. Install policies to: C:\\Program Files\\NoGap\\configs\\policies.yaml (Windows)\n\
+            3. Install policies to: /opt/nogap/configs/policies.yaml (Linux)",
+            policies_path
+        ));
+    }
+
     let yaml_content = fs::read_to_string(&policies_path)
-        .map_err(|e| format!("Failed to read policies.yaml at {:?}: {}", policies_path, e))?;
+        .map_err(|e| format!("Failed to read policies.yaml at {:?}: {}\n\nPlease check file permissions.", policies_path, e))?;
 
     let full_policies: Vec<FullPolicy> =
         serde_yaml::from_str(&yaml_content).map_err(|e| format!("Failed to parse YAML: {}", e))?;
@@ -310,7 +336,13 @@ fn remediate_all_policies(app_handle: tauri::AppHandle) -> Result<Vec<RemediateR
 fn get_system_info() -> Result<String, String> {
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
-    Ok(format!("{} ({})", os, arch))
+    let os_display = match os {
+        "windows" => "Windows",
+        "linux" => "Linux",
+        "macos" => "macOS",
+        _ => os
+    };
+    Ok(format!("{} ({})", os_display, arch))
 }
 
 // Rollback a single policy to its previous state
@@ -1751,6 +1783,7 @@ pub fn run() {
             rollback_policy,
             rollback_all,
             get_system_info,
+            get_current_os,
             reporting::generate_html_report,
             reporting::export_pdf,
             reporting_csv::generate_csv_report,

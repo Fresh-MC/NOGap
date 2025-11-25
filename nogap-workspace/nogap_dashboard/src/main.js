@@ -4,6 +4,8 @@ const { invoke } = window.__TAURI__.core;
 let policies = [];
 let auditResults = {};
 let filteredPolicies = [];
+let currentOS = '';
+let totalPoliciesCount = { windows: 0, linux: 0 };
 
 // UI Elements
 let loadPoliciesBtn;
@@ -100,7 +102,18 @@ function attachEventListeners() {
 async function loadSystemInfo() {
   try {
     const info = await invoke("get_system_info");
-    systemInfoEl.textContent = `System: ${info}`;
+    currentOS = await invoke("get_current_os");
+    
+    const osIcon = currentOS === 'windows' ? '🪟' : '🐧';
+    const osName = currentOS.charAt(0).toUpperCase() + currentOS.slice(1);
+    
+    systemInfoEl.innerHTML = `
+      <span style="display: inline-flex; align-items: center; gap: 8px;">
+        <span>${osIcon}</span>
+        <span>System: ${info}</span>
+        <span style="color: #666; font-size: 0.9em;">• Showing ${osName} policies only</span>
+      </span>
+    `;
   } catch (error) {
     systemInfoEl.textContent = "System: Unknown";
     console.error("Failed to load system info:", error);
@@ -118,7 +131,9 @@ async function loadPolicies() {
     auditAllBtn.disabled = false;
     remediateAllBtn.disabled = false;
     rollbackAllBtn.disabled = false;
-    showNotification("Policies loaded successfully", "success");
+    
+    const osName = currentOS.charAt(0).toUpperCase() + currentOS.slice(1);
+    showNotification(`Loaded ${policies.length} ${osName} policies for this system`, "success");
   } catch (error) {
     showNotification(`Failed to load policies: ${error}`, "error");
     console.error("Error loading policies:", error);
@@ -314,7 +329,9 @@ function closeModal() {
 }
 
 function updatePolicyCount() {
-  policyCountEl.textContent = `${policies.length} policies loaded`;
+  const osIcon = currentOS === 'windows' ? '🪟' : '🐧';
+  const osName = currentOS.charAt(0).toUpperCase() + currentOS.slice(1);
+  policyCountEl.innerHTML = `${osIcon} <strong>${policies.length}</strong> ${osName} policies loaded`;
 }
 
 function updateComplianceStatus() {

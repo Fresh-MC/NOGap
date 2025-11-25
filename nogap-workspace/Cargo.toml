@@ -3,5 +3,6 @@ members = [
     "nogap_core",
     "nogap_cli",
     "nogap_dashboard/src-tauri",
+    "nogap_system_installer",
 ]
 resolver = "2"

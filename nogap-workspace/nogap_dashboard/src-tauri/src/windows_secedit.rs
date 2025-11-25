@@ -3,9 +3,14 @@ use anyhow::{anyhow, Result};
 #[cfg(target_os = "windows")]
 use std::process::Command;
 #[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+#[cfg(target_os = "windows")]
 use tempfile::NamedTempFile;
 
 use crate::atomic::atomic_write;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 /// Export current security policy configuration using secedit
 /// Returns the exported INF content as a string
@@ -25,6 +30,7 @@ pub fn export_secedit_cfg() -> Result<String> {
             export_path.to_str().unwrap(),
             "/quiet",
         ])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| {
             log::error!("[secedit] Failed to execute secedit export: {}", e);
@@ -194,6 +200,7 @@ pub fn apply_secedit_cfg(cfg_content: &str) -> Result<()> {
             inf_path.to_str().unwrap(),
             "/quiet",
         ])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| {
             log::error!("[secedit] Failed to execute secedit configure: {}", e);

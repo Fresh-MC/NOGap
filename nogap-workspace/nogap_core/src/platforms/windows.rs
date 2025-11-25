@@ -147,7 +147,13 @@ impl ServiceManager for RealServiceManager {
         #[cfg(windows)]
         {
             use std::process::Command;
-            let output = Command::new("sc").args(&["query", service_name]).output()?;
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            
+            let output = Command::new("sc")
+                .args(&["query", service_name])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()?;
             let stdout = String::from_utf8_lossy(&output.stdout);
             Ok(stdout.contains("RUNNING"))
         }
@@ -162,7 +168,13 @@ impl ServiceManager for RealServiceManager {
         #[cfg(windows)]
         {
             use std::process::Command;
-            let output = Command::new("sc").args(&["qc", service_name]).output()?;
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            
+            let output = Command::new("sc")
+                .args(&["qc", service_name])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()?;
             let stdout = String::from_utf8_lossy(&output.stdout);
             Ok(!stdout.contains("DISABLED"))
         }
@@ -177,7 +189,13 @@ impl ServiceManager for RealServiceManager {
         #[cfg(windows)]
         {
             use std::process::Command;
-            let output = Command::new("sc").args(&["stop", service_name]).output()?;
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            
+            let output = Command::new("sc")
+                .args(&["stop", service_name])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()?;
             if output.status.success() {
                 Ok(())
             } else {
@@ -199,8 +217,12 @@ impl ServiceManager for RealServiceManager {
         #[cfg(windows)]
         {
             use std::process::Command;
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            
             let output = Command::new("sc")
                 .args(&["config", service_name, "start=", "disabled"])
+                .creation_flags(CREATE_NO_WINDOW)
                 .output()?;
             if output.status.success() {
                 Ok(())
@@ -223,7 +245,13 @@ impl ServiceManager for RealServiceManager {
         #[cfg(windows)]
         {
             use std::process::Command;
-            let output = Command::new("sc").args(&["start", service_name]).output()?;
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            
+            let output = Command::new("sc")
+                .args(&["start", service_name])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()?;
             if output.status.success() {
                 Ok(())
             } else {
@@ -245,8 +273,12 @@ impl ServiceManager for RealServiceManager {
         #[cfg(windows)]
         {
             use std::process::Command;
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            
             let output = Command::new("sc")
                 .args(&["config", service_name, "start=", "auto"])
+                .creation_flags(CREATE_NO_WINDOW)
                 .output()?;
             if output.status.success() {
                 Ok(())

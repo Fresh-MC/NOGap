@@ -1,0 +1,9 @@
+{
+  "keys": [
+    {
+      "id": "authority-2024",
+      "key": "PLACEHOLDER_BASE64_PUBLIC_KEY_32_BYTES",
+      "comment": "Replace with actual Ed25519 public key after generating keypair"
+    }
+  ]
+}

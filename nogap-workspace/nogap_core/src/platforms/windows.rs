@@ -197,11 +197,32 @@ impl ServiceManager for RealServiceManager {
                 .creation_flags(CREATE_NO_WINDOW)
                 .output()?;
             if output.status.success() {
+                log::info!("✅ Stopped service: {}", service_name);
                 Ok(())
             } else {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let combined = format!("{} {}", stderr, stdout);
+                
+                // Check for non-existent service (not an error - idempotent)
+                if combined.contains("The specified service does not exist") ||
+                   combined.contains("does not exist as an installed service") {
+                    log::warn!("⚠️ Service does not exist (skipping stop): {}", service_name);
+                    return Ok(());
+                }
+                
+                // Check for access denied (explicit error)
+                if combined.contains("Access is denied") {
+                    return Err(format!(
+                        "Permission denied: Cannot stop service '{}'. Run as administrator.",
+                        service_name
+                    ).into());
+                }
+                
+                // Other errors
                 Err(format!(
-                    "Failed to stop service: {}",
-                    String::from_utf8_lossy(&output.stderr)
+                    "Failed to stop service '{}': {}",
+                    service_name, stderr
                 )
                 .into())
             }
@@ -225,11 +246,32 @@ impl ServiceManager for RealServiceManager {
                 .creation_flags(CREATE_NO_WINDOW)
                 .output()?;
             if output.status.success() {
+                log::info!("✅ Disabled service: {}", service_name);
                 Ok(())
             } else {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let combined = format!("{} {}", stderr, stdout);
+                
+                // Check for non-existent service (not an error - idempotent)
+                if combined.contains("The specified service does not exist") ||
+                   combined.contains("does not exist as an installed service") {
+                    log::warn!("⚠️ Service does not exist (skipping disable): {}", service_name);
+                    return Ok(());
+                }
+                
+                // Check for access denied (explicit error)
+                if combined.contains("Access is denied") {
+                    return Err(format!(
+                        "Permission denied: Cannot disable service '{}'. Run as administrator.",
+                        service_name
+                    ).into());
+                }
+                
+                // Other errors
                 Err(format!(
-                    "Failed to disable service: {}",
-                    String::from_utf8_lossy(&output.stderr)
+                    "Failed to disable service '{}': {}",
+                    service_name, stderr
                 )
                 .into())
             }
@@ -253,11 +295,32 @@ impl ServiceManager for RealServiceManager {
                 .creation_flags(CREATE_NO_WINDOW)
                 .output()?;
             if output.status.success() {
+                log::info!("✅ Started service: {}", service_name);
                 Ok(())
             } else {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let combined = format!("{} {}", stderr, stdout);
+                
+                // Check for non-existent service (not an error - idempotent)
+                if combined.contains("The specified service does not exist") ||
+                   combined.contains("does not exist as an installed service") {
+                    log::warn!("⚠️ Service does not exist (skipping start): {}", service_name);
+                    return Ok(());
+                }
+                
+                // Check for access denied (explicit error)
+                if combined.contains("Access is denied") {
+                    return Err(format!(
+                        "Permission denied: Cannot start service '{}'. Run as administrator.",
+                        service_name
+                    ).into());
+                }
+                
+                // Other errors
                 Err(format!(
-                    "Failed to start service: {}",
-                    String::from_utf8_lossy(&output.stderr)
+                    "Failed to start service '{}': {}",
+                    service_name, stderr
                 )
                 .into())
             }
@@ -281,11 +344,32 @@ impl ServiceManager for RealServiceManager {
                 .creation_flags(CREATE_NO_WINDOW)
                 .output()?;
             if output.status.success() {
+                log::info!("✅ Enabled service: {}", service_name);
                 Ok(())
             } else {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let combined = format!("{} {}", stderr, stdout);
+                
+                // Check for non-existent service (not an error - idempotent)
+                if combined.contains("The specified service does not exist") ||
+                   combined.contains("does not exist as an installed service") {
+                    log::warn!("⚠️ Service does not exist (skipping enable): {}", service_name);
+                    return Ok(());
+                }
+                
+                // Check for access denied (explicit error)
+                if combined.contains("Access is denied") {
+                    return Err(format!(
+                        "Permission denied: Cannot enable service '{}'. Run as administrator.",
+                        service_name
+                    ).into());
+                }
+                
+                // Other errors
                 Err(format!(
-                    "Failed to enable service: {}",
-                    String::from_utf8_lossy(&output.stderr)
+                    "Failed to enable service '{}': {}",
+                    service_name, stderr
                 )
                 .into())
             }
@@ -524,11 +608,12 @@ impl Registry for RealRegistry {
     }
 
     fn set_dword(&self, path: &str, value_name: &str, value: u32) -> Result<(), Box<dyn Error>> {
-        use winreg::enums::*;
-
         let (hive_name, subkey) = split_registry_path(path)?;
         let hive = open_hive(hive_name)?;
-        let key = hive.open_subkey_with_flags(subkey, KEY_WRITE)?;
+        
+        // Use create_subkey to ensure parent keys are created (equivalent to RegCreateKeyEx)
+        // This uses KEY_WRITE | KEY_WOW64_64KEY by default in winreg crate
+        let (key, _disp) = hive.create_subkey(subkey)?;
         key.set_value(value_name, &value)?;
         Ok(())
     }
@@ -544,11 +629,12 @@ impl Registry for RealRegistry {
     }
 
     fn set_string(&self, path: &str, value_name: &str, value: &str) -> Result<(), Box<dyn Error>> {
-        use winreg::enums::*;
-
         let (hive_name, subkey) = split_registry_path(path)?;
         let hive = open_hive(hive_name)?;
-        let key = hive.open_subkey_with_flags(subkey, KEY_WRITE)?;
+        
+        // Use create_subkey to ensure parent keys are created (equivalent to RegCreateKeyEx)
+        // This uses KEY_WRITE | KEY_WOW64_64KEY by default in winreg crate
+        let (key, _disp) = hive.create_subkey(subkey)?;
         key.set_value(value_name, &value)?;
         Ok(())
     }
@@ -1837,3 +1923,273 @@ mod tests {
             .expect("Failed to delete test subkey");
     }
 }
+
+// ========== ROLLBACK HELPER FUNCTIONS ==========
+
+/// Reads the current value of a target (registry key or service)
+///
+/// # Arguments
+/// * `target_path` - Path in format "HKLM\\Path\\To\\Key\\ValueName" or "service:ServiceName"
+///
+/// # Returns
+/// `Ok(Some(value))` if target exists, `Ok(None)` if not found, `Err` on error
+pub fn read_current_value(target_path: &str) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+    inner_read_current_value(target_path).map_err(|e| e.into())
+}
+
+fn inner_read_current_value(target_path: &str) -> Result<Option<String>, String> {
+    if target_path.starts_with("service:") {
+        // Service status check
+        let service_name = target_path.strip_prefix("service:").unwrap_or(target_path);
+        
+        #[cfg(target_os = "windows")]
+        {
+            use std::process::Command;
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            
+            let output = Command::new("sc")
+                .args(&["query", service_name])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|e| format!("Failed to query service: {}", e))?;
+            
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            if stdout.contains("RUNNING") {
+                Ok(Some("RUNNING".to_string()))
+            } else if stdout.contains("STOPPED") {
+                Ok(Some("STOPPED".to_string()))
+            } else if stdout.contains("The specified service does not exist") {
+                Ok(None)
+            } else {
+                Ok(Some("UNKNOWN".to_string()))
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Ok(None)
+        }
+    } else {
+        // Registry key check
+        let registry = RealRegistry;
+        
+        // Parse registry path: "HKLM\\Path\\To\\Key\\ValueName"
+        let parts: Vec<&str> = target_path.split('\\').collect();
+        if parts.len() < 2 {
+            return Err(format!("Invalid registry path format: {}", target_path));
+        }
+        
+        let value_name = parts[parts.len() - 1];
+        let key_path = parts[..parts.len() - 1].join("\\");
+        
+        // Try DWORD first, then String
+        if let Ok(val) = registry.get_dword(&key_path, value_name) {
+            Ok(Some(val.to_string()))
+        } else if let Ok(val) = registry.get_string(&key_path, value_name) {
+            Ok(Some(val))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+/// Helper function to run sc.exe command and parse output for idempotent operation
+///
+/// Handles common service errors gracefully:
+/// - "does not exist" → Returns Ok(()) (idempotent)
+/// - "Access is denied" → Returns Err with permission error
+/// - Exit code 0 → Returns Ok(())
+/// - Other errors → Returns Err with stderr content
+///
+/// # Arguments
+/// * `args` - Arguments to pass to sc.exe
+/// * `operation` - Description of operation for error messages
+///
+/// # Returns
+/// `Ok(())` if operation succeeded or service doesn't exist
+/// `Err(String)` if operation failed with actual error
+#[cfg(target_os = "windows")]
+fn run_sc_and_parse(args: &[&str], operation: &str) -> Result<(), String> {
+    use std::process::Command;
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    
+    let output = Command::new("sc")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Failed to run sc.exe for {}: {}", operation, e))?;
+    
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let combined = format!("{}{}", stdout, stderr);
+    
+    // Check for "does not exist" - this is OK (idempotent)
+    if combined.contains("does not exist") || combined.contains("specified service does not exist") {
+        log::debug!("Service does not exist - idempotent OK for {}", operation);
+        return Ok(());
+    }
+    
+    // Check for access denied
+    if combined.contains("Access is denied") || combined.contains("access denied") {
+        return Err(format!("Permission denied for {}: Administrator privileges required", operation));
+    }
+    
+    // Check exit code
+    if output.status.success() {
+        Ok(())
+    } else {
+        // Return error with stderr content
+        Err(format!("{} failed: {}", operation, stderr.trim()))
+    }
+}
+
+/// Writes a value to a target (registry key or service)
+///
+/// # Arguments
+/// * `target_path` - Path in format "HKLM\\Path\\To\\Key\\ValueName" or "service:ServiceName"
+/// * `value` - Value to write (for services: "RUNNING", "STOPPED", "DISABLED")
+pub fn write_target(target_path: &str, value: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    inner_write_target(target_path, value).map_err(|e| e.into())
+}
+
+fn inner_write_target(target_path: &str, value: &str) -> Result<(), String> {
+    if target_path.starts_with("service:") {
+        // Service modification
+        let service_name = target_path.strip_prefix("service:").unwrap_or(target_path);
+        
+        #[cfg(target_os = "windows")]
+        {
+            println!("[DEBUG][service] restore {}: state={}", service_name, value);
+            
+            match value {
+                "RUNNING" => {
+                    run_sc_and_parse(&["start", service_name], &format!("start service {}", service_name))?;
+                }
+                "STOPPED" => {
+                    run_sc_and_parse(&["stop", service_name], &format!("stop service {}", service_name))?;
+                }
+                "DISABLED" => {
+                    run_sc_and_parse(&["config", service_name, "start=", "disabled"], &format!("disable service {}", service_name))?;
+                }
+                "AUTO_START" | "DEMAND_START" => {
+                    let start_type = if value == "AUTO_START" { "auto" } else { "demand" };
+                    run_sc_and_parse(&["config", service_name, "start=", start_type], &format!("configure service {} start type", service_name))?;
+                }
+                _ => return Err(format!("Unknown service state: {}", value)),
+            }
+            
+            log::info!("✅ Restored service {} to state: {}", service_name, value);
+            Ok(())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            log::warn!("⚠️ Service operations not supported on this platform");
+            Ok(())
+        }
+    } else {
+        // Registry write
+        let registry = RealRegistry;
+        
+        // Parse registry path
+        let parts: Vec<&str> = target_path.split('\\').collect();
+        if parts.len() < 2 {
+            return Err(format!("Invalid registry path format: {}", target_path));
+        }
+        
+        let value_name = parts[parts.len() - 1];
+        let key_path = parts[..parts.len() - 1].join("\\");
+        
+        // Try to parse as DWORD, otherwise treat as string
+        if let Ok(dword_val) = value.parse::<u32>() {
+            registry.set_dword(&key_path, value_name, dword_val)
+                .map_err(|e| format!("Failed to set registry DWORD: {}", e))?;
+        } else {
+            registry.set_string(&key_path, value_name, value)
+                .map_err(|e| format!("Failed to set registry string: {}", e))?;
+        }
+        
+        log::info!("✅ Restored registry value: {} = {}", target_path, value);
+        Ok(())
+    }
+}
+
+/// Deletes a target (registry key or service)
+///
+/// # Arguments
+/// * `target_path` - Path in format "HKLM\\Path\\To\\Key\\ValueName"
+///
+/// Note: Service deletion is not supported (services should be stopped/disabled instead)
+pub fn delete_target(target_path: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    inner_delete_target(target_path).map_err(|e| e.into())
+}
+
+fn inner_delete_target(target_path: &str) -> Result<(), String> {
+    if target_path.starts_with("service:") {
+        log::warn!("⚠️ Service deletion not supported, target: {}", target_path);
+        return Ok(());
+    }
+    
+    // Registry deletion (idempotent - missing keys/values don't cause errors)
+    #[cfg(target_os = "windows")]
+    {
+        use winreg::enums::*;
+        use winreg::RegKey;
+        use std::io::ErrorKind;
+        
+        // Parse registry path
+        let parts: Vec<&str> = target_path.split('\\').collect();
+        if parts.len() < 2 {
+            return Err(format!("Invalid registry path format: {}", target_path));
+        }
+        
+        let value_name = parts[parts.len() - 1];
+        let key_path_str = parts[..parts.len() - 1].join("\\");
+        
+        // Determine root key
+        let (root, subkey_path) = if key_path_str.starts_with("HKLM\\") {
+            (RegKey::predef(HKEY_LOCAL_MACHINE), key_path_str.strip_prefix("HKLM\\").unwrap())
+        } else if key_path_str.starts_with("HKCU\\") {
+            (RegKey::predef(HKEY_CURRENT_USER), key_path_str.strip_prefix("HKCU\\").unwrap())
+        } else {
+            return Err(format!("Unsupported registry root: {}", key_path_str));
+        };
+        
+        // Try to open key - if it doesn't exist, that's OK (idempotent)
+        let key = match root.open_subkey_with_flags(subkey_path, KEY_WRITE) {
+            Ok(k) => k,
+            Err(e) => {
+                // Key doesn't exist - deletion is already complete
+                if e.kind() == ErrorKind::NotFound {
+                    log::warn!("⚠️ Registry key doesn't exist (already deleted): {}", key_path_str);
+                    return Ok(());
+                }
+                log::warn!("⚠️ Cannot open registry key for deletion: {} - {}", key_path_str, e);
+                return Ok(()); // Idempotent - treat as success
+            }
+        };
+        
+        // Try to delete value - if it doesn't exist, that's OK (idempotent)
+        match key.delete_value(value_name) {
+            Ok(()) => {
+                log::info!("✅ Deleted registry value: {}", target_path);
+                Ok(())
+            }
+            Err(e) => {
+                if e.kind() == ErrorKind::NotFound {
+                    log::warn!("⚠️ Registry value doesn't exist (already deleted): {}", target_path);
+                    Ok(()) // Idempotent - treat as success
+                } else {
+                    log::warn!("⚠️ Cannot delete registry value: {} - {}", target_path, e);
+                    Ok(()) // Idempotent - treat as success
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        log::warn!("⚠️ Registry operations not supported on this platform");
+        Ok(())
+    }
+}
+

@@ -32,6 +32,8 @@ tokio = { version = "1", features = ["time"] }
 dirs = "5.0"
 thiserror = "1"
 sysinfo = "0.32"
+chrono = "0.4"
+hostname = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
@@ -44,4 +46,8 @@ nix = { version = "0.29", features = ["user"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[[test]]
+name = "test_rollback_state"
+path = "tests/test_rollback_state.rs"
 

@@ -55,6 +55,8 @@ enum Commands {
         #[arg(short, long)]
         yes: bool,
     },
+    /// Debug: Dump last rollback session info from database
+    DumpSession,
 }
 
 fn main() -> Result<()> {
@@ -73,6 +75,9 @@ fn main() -> Result<()> {
         }
         Commands::Remediate { policies, id, yes } => {
             run_remediate_cli(&policies, &id, yes)?;
+        }
+        Commands::DumpSession => {
+            nogap_core::snapshot::dump_last_session()?;
         }
     }
 

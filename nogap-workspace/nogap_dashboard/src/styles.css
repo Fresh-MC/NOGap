@@ -122,6 +122,48 @@ body {
   overflow-y: auto;
 }
 
+/* Rollback Source Badges */
+.rollback-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
+.badge-snapshot {
+  background: #d1fae5;
+  color: #047857;
+  border: 1px solid #6ee7b7;
+}
+
+.badge-baseline {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
+.badge-none {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.rollback-badge::before {
+  content: "●";
+  font-size: 0.875rem;
+}
+
+.rollback-badge[title] {
+  cursor: help;
+}
+
 .modal-actions {
   margin-top: 1.5rem;
   padding-top: 1rem;

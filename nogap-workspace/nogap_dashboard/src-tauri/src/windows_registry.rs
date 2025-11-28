@@ -37,32 +37,32 @@ pub fn audit_registry_value(
 ) -> Result<bool> {
     let (root_key, subkey_path) = parse_registry_path(target_path)?;
 
-    log::info!("[registry] Opening registry key: {}", target_path);
+    log::debug!("[registry] Opening registry key: {}", target_path);
     let subkey = root_key.open_subkey(&subkey_path).map_err(|e| {
-        log::error!("[registry] Failed to open key {}: {}", target_path, e);
-        anyhow!("Failed to open registry key {}: {}", target_path, e)
+        log::debug!("[registry] Registry key does not exist: {} ({})", target_path, e);
+        anyhow!("Registry key does not exist: {}", target_path)
     })?;
 
-    log::info!("[registry] Reading registry value: {}", value_name);
+    log::debug!("[registry] Reading registry value: {}", value_name);
     // Try to read as DWORD first, then as String
     let actual_value: YamlValue = if let Ok(dword_val) = subkey.get_value::<u32, _>(value_name) {
-        log::info!(
+        log::debug!(
             "[registry] Read DWORD value: {} = {}",
             value_name,
             dword_val
         );
         YamlValue::Number(serde_yaml::Number::from(dword_val as i64))
     } else if let Ok(string_val) = subkey.get_value::<String, _>(value_name) {
-        log::info!("[registry] Read STRING value: {}", value_name);
+        log::debug!("[registry] Read STRING value: {}", value_name);
         YamlValue::String(string_val)
     } else {
-        log::error!(
-            "[registry] Failed to read value {} from {}",
+        log::debug!(
+            "[registry] Registry value does not exist: {} in {}",
             value_name,
             target_path
         );
         return Err(anyhow!(
-            "Failed to read registry value {} from {}",
+            "Registry value does not exist: {} in {}",
             value_name,
             target_path
         ));
@@ -98,21 +98,41 @@ pub fn remediate_registry_value(
 
     let (root_key, subkey_path) = parse_registry_path(target_path)?;
 
-    log::info!("[registry] Opening registry key for write: {}", target_path);
-    let subkey = root_key
-        .open_subkey_with_flags(&subkey_path, KEY_WRITE)
-        .map_err(|e| {
-            log::error!(
-                "[registry] Failed to open key {} for writing: {}",
-                target_path,
-                e
-            );
-            anyhow!(
-                "Failed to open registry key {} for writing: {}",
-                target_path,
-                e
-            )
-        })?;
+    log::info!("[registry] Opening/creating registry key for write: {}", target_path);
+    
+    // Try to open the key first, if it fails, create it (including parent keys)
+    let subkey = match root_key.open_subkey_with_flags(&subkey_path, KEY_WRITE) {
+        Ok(key) => {
+            log::info!("[registry] Opened existing key: {}", target_path);
+            key
+        }
+        Err(_) => {
+            log::info!("[registry] Key doesn't exist, creating: {}", target_path);
+            let (key, disposition) = root_key.create_subkey(&subkey_path).map_err(|e| {
+                log::error!(
+                    "[registry] Failed to create key {} for writing: {}",
+                    target_path,
+                    e
+                );
+                anyhow!(
+                    "Failed to create registry key {} for writing: {}",
+                    target_path,
+                    e
+                )
+            })?;
+            
+            use winreg::enums::RegDisposition;
+            match disposition {
+                RegDisposition::REG_CREATED_NEW_KEY => {
+                    log::info!("[registry] ✅ Created new registry key (including parents): {}", target_path);
+                }
+                RegDisposition::REG_OPENED_EXISTING_KEY => {
+                    log::info!("[registry] Opened existing key: {}", target_path);
+                }
+            }
+            key
+        }
+    };
 
     match set_type {
         "DWORD" => {

@@ -123,7 +123,15 @@ async function loadSystemInfo() {
 async function loadPolicies() {
   showLoading(true);
   try {
-    policies = await invoke("load_policies");
+    // Check policy source first
+    let policySource = null;
+    try {
+      policySource = await invoke("get_policy_source");
+    } catch (e) {
+      console.warn("Could not determine policy source:", e);
+    }
+
+    policies = await invoke("load_policies_command");
     auditResults = {};
     filteredPolicies = [...policies];
     renderPolicies();
@@ -133,7 +141,22 @@ async function loadPolicies() {
     rollbackAllBtn.disabled = false;
     
     const osName = currentOS.charAt(0).toUpperCase() + currentOS.slice(1);
-    showNotification(`Loaded ${policies.length} ${osName} policies for this system`, "success");
+    
+    // Show notification based on policy source
+    if (policySource) {
+      if (policySource.startsWith("usb:")) {
+        const usbPath = policySource.substring(4);
+        showNotification(`✓ Loaded ${policies.length} ${osName} policies from USB drive`, "success");
+        console.log("USB policies loaded from:", usbPath);
+      } else if (policySource === "internal") {
+        showNotification(`ℹ No USB detected. Loaded ${policies.length} ${osName} policies from internal bundle`, "info");
+      } else if (policySource.startsWith("file:")) {
+        const filePath = policySource.substring(5);
+        showNotification(`✓ Loaded ${policies.length} ${osName} policies from: ${filePath}`, "success");
+      }
+    } else {
+      showNotification(`Loaded ${policies.length} ${osName} policies for this system`, "success");
+    }
   } catch (error) {
     showNotification(`Failed to load policies: ${error}`, "error");
     console.error("Error loading policies:", error);
@@ -378,16 +401,35 @@ async function rollbackPolicy(policyId) {
     const result = await invoke("rollback_policy", { policyId });
     const resultDiv = document.getElementById("rollback-result");
     
+    // Determine badge type based on message content
+    let badgeClass = '';
+    let badgeText = '';
+    let tooltip = '';
+    
+    if (result.message.toLowerCase().includes('snapshot')) {
+      badgeClass = 'badge-snapshot';
+      badgeText = 'From Snapshot';
+      tooltip = 'Restored from saved snapshot';
+    } else if (result.message.toLowerCase().includes('baseline')) {
+      badgeClass = 'badge-baseline';
+      badgeText = 'From Baseline';
+      tooltip = 'Restored from baseline defaults';
+    } else if (result.message.toLowerCase().includes('no snapshot')) {
+      badgeClass = 'badge-none';
+      badgeText = 'No Source';
+      tooltip = 'No snapshot or baseline available';
+    }
+    
     if (result.success) {
       if (resultDiv) {
-        resultDiv.innerHTML = `<p class="rollback-success">✓ ${result.message}</p>`;
+        resultDiv.innerHTML = `<p class="rollback-success">✓ ${result.message}${badgeClass ? ` <span class="rollback-badge ${badgeClass}" title="${tooltip}">${badgeText}</span>` : ''}</p>`;
       }
       showNotification(`Policy ${policyId} rolled back successfully`, "success");
       // Re-audit this policy
       await auditPolicy(policyId);
     } else {
       if (resultDiv) {
-        resultDiv.innerHTML = `<p class="rollback-failed">✗ ${result.message}</p>`;
+        resultDiv.innerHTML = `<p class="rollback-failed">✗ ${result.message}${badgeClass ? ` <span class="rollback-badge ${badgeClass}" title="${tooltip}">${badgeText}</span>` : ''}</p>`;
       }
       showNotification(`Rollback failed: ${result.message}`, "error");
     }
@@ -429,6 +471,29 @@ async function rollbackAll() {
     const modalTitle = document.getElementById("modal-title");
     const modalBody = document.getElementById("modal-body");
     
+    // Helper function to determine badge class and text
+    const getBadgeInfo = (message) => {
+      let badgeClass = '';
+      let badgeText = '';
+      let tooltip = '';
+      
+      if (message.toLowerCase().includes('snapshot')) {
+        badgeClass = 'badge-snapshot';
+        badgeText = 'Snapshot';
+        tooltip = 'Restored from saved snapshot';
+      } else if (message.toLowerCase().includes('baseline')) {
+        badgeClass = 'badge-baseline';
+        badgeText = 'Baseline';
+        tooltip = 'Restored from baseline defaults';
+      } else if (message.toLowerCase().includes('no snapshot')) {
+        badgeClass = 'badge-none';
+        badgeText = 'No Source';
+        tooltip = 'No snapshot or baseline available';
+      }
+      
+      return { badgeClass, badgeText, tooltip };
+    };
+    
     modalTitle.textContent = "Rollback Summary";
     modalBody.innerHTML = `
       <div class="rollback-summary">
@@ -436,11 +501,14 @@ async function rollbackAll() {
         <p><strong>Successfully Rolled Back:</strong> ${successCount}</p>
         <p><strong>Failed:</strong> ${failedPolicies.length}</p>
         <div class="rollback-details">
-          ${results.map(r => `
-            <div class="detail-row ${r.success ? 'rollback-success' : 'rollback-failed'}">
-              <strong>${r.policy_id}:</strong> ${r.message}
-            </div>
-          `).join('')}
+          ${results.map(r => {
+            const badge = getBadgeInfo(r.message);
+            return `
+              <div class="detail-row ${r.success ? 'rollback-success' : 'rollback-failed'}">
+                <strong>${r.policy_id}:</strong> ${r.message}${badge.badgeClass ? ` <span class="rollback-badge ${badge.badgeClass}" title="${badge.tooltip}">${badge.badgeText}</span>` : ''}
+              </div>
+            `;
+          }).join('')}
         </div>
       </div>
     `;

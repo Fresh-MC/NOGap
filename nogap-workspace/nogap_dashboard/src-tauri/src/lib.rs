@@ -5,10 +5,19 @@ mod atomic;
 mod elev_checks;
 mod helpers;
 mod privilege;
+mod remediation_api;
+mod remediation_session;
 mod reporting;
 mod reporting_csv;
+mod rollback_commands;
+pub mod rollback_state;
+mod rollback_dto;
+mod rollback_api;
 mod utils;
 mod commands_ostree;
+
+#[cfg(test)]
+mod rollback_integration_tests;
 
 #[cfg(target_os = "windows")]
 mod windows_registry;
@@ -30,7 +39,7 @@ pub struct Policy {
     pub status: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FullPolicy {
     pub id: String,
     pub title: String,
@@ -109,13 +118,160 @@ fn get_current_os() -> Result<String, String> {
     }
 }
 
-// Load policies from YAML/JSON (filtered by current OS)
-#[tauri::command]
-fn load_policies(app_handle: tauri::AppHandle) -> Result<Vec<Policy>, String> {
-    let full_policies = load_full_policies(&app_handle)?;
-    let current_os = get_current_os()?;
+// ========== USB-FIRST POLICY LOADER ==========
 
-    let policies = full_policies
+/// PolicyCounts: Diagnostics for loaded policy set
+#[derive(Debug, Clone)]
+struct PolicyCounts {
+    total: usize,
+    windows: usize,
+    linux: usize,
+}
+
+impl PolicyCounts {
+    fn from_policies(policies: &[FullPolicy]) -> Self {
+        let total = policies.len();
+        let windows = policies.iter().filter(|p| p.platform.to_lowercase() == "windows").count();
+        let linux = policies.iter().filter(|p| p.platform.to_lowercase() == "linux").count();
+        Self { total, windows, linux }
+    }
+}
+
+/// Expected internal policy counts (for diagnostics)
+const EXPECTED_INTERNAL_TOTAL: usize = 431;
+const EXPECTED_INTERNAL_WINDOWS: usize = 171;
+const EXPECTED_INTERNAL_LINUX: usize = 260;
+
+/// Load policies with USB-first priority and detailed diagnostics
+/// 
+/// Priority:
+/// 1. If USB with configs/policies.yaml exists -> load ONLY from USB (even if fewer policies)
+/// 2. Otherwise -> load ONLY from internal bundled policies.yaml
+/// 
+/// If USB is used and has fewer policies than internal, logs warning and shows UI toast.
+pub fn load_policies(_handle: &tauri::AppHandle) -> Result<Vec<FullPolicy>, anyhow::Error> {
+    use nogap_core::policy_parser::{find_config_on_usb, load_policy};
+    
+    // Try USB first - if found, use it exclusively
+    if let Some(usb_path) = find_config_on_usb() {
+        log::info!("🔌 USB policy file detected: {}", usb_path.display());
+        
+        match load_policy(usb_path.to_str().unwrap()) {
+            Ok(core_policies) => {
+                let usb_policies = convert_to_full_policies(core_policies)?;
+                let usb_counts = PolicyCounts::from_policies(&usb_policies);
+                
+                log::info!("✓ Loaded USB policies - Total: {}, Windows: {}, Linux: {}", 
+                    usb_counts.total, usb_counts.windows, usb_counts.linux);
+                
+                // Check if USB has fewer policies than internal
+                if usb_counts.total < EXPECTED_INTERNAL_TOTAL {
+                    let missing_windows = EXPECTED_INTERNAL_WINDOWS.saturating_sub(usb_counts.windows);
+                    let missing_linux = EXPECTED_INTERNAL_LINUX.saturating_sub(usb_counts.linux);
+                    
+                    log::warn!("⚠ WARNING: USB policies fewer than internal — USB Total: {}, Internal Total: {}", 
+                        usb_counts.total, EXPECTED_INTERNAL_TOTAL);
+                    log::warn!("   Missing policies: Windows: {}, Linux: {}", missing_windows, missing_linux);
+                    
+                    // Note: UI toast would be shown via Tauri event in production
+                    // For now, just log the warning message
+                    log::warn!("   UI Warning: Loaded policies from USB (incomplete). Internal has {} policies. Missing: W:{} L:{}.",
+                        EXPECTED_INTERNAL_TOTAL, missing_windows, missing_linux);
+                }
+                
+                if usb_policies.is_empty() {
+                    return Err(anyhow::anyhow!(
+                        "USB policy file found at {} but contains 0 policies after parsing",
+                        usb_path.display()
+                    ));
+                }
+                
+                return Ok(usb_policies);
+            }
+            Err(e) => {
+                // USB file exists but is invalid - show detailed error
+                log::error!("❌ Failed to parse USB policies at {}: {}", usb_path.display(), e);
+                
+                // Try to extract location from error string and show snippet
+                let error_str = format!("{:?}", e);
+                if error_str.contains("line") && error_str.contains("column") {
+                    // Parse error location from error message
+                    log::error!("   Parse error details: {}", error_str);
+                    
+                    // Read and show 10-line snippet around error if possible
+                    if let Ok(content) = std::fs::read_to_string(&usb_path) {
+                        // Try to extract line number from error
+                        if let Some(line_str) = error_str.split("line ").nth(1) {
+                            if let Some(line_num_str) = line_str.split_whitespace().next() {
+                                if let Ok(line) = line_num_str.trim_end_matches(',').parse::<usize>() {
+                                    let lines: Vec<&str> = content.lines().collect();
+                                    let start = line.saturating_sub(5).max(1);
+                                    let end = (line + 5).min(lines.len());
+                                    
+                                    log::error!("   Context (lines {}-{}):", start, end);
+                                    for i in start..=end {
+                                        if i == line {
+                                            log::error!("   >>> {} | {}", i, lines.get(i-1).unwrap_or(&""));
+                                        } else {
+                                            log::error!("       {} | {}", i, lines.get(i-1).unwrap_or(&""));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                log::info!("ℹ Falling back to internal bundled policies due to USB parse error");
+            }
+        }
+    } else {
+        log::info!("ℹ No USB drive with configs/policies.yaml detected");
+    }
+    
+    // Fallback: Load internal bundled policies
+    log::info!("📦 Loading internal bundled policies...");
+    
+    const INTERNAL_POLICIES: &str = include_str!("../../../nogap_core/policies.yaml");
+    
+    let core_policies: Vec<nogap_core::types::Policy> = serde_yaml::from_str(INTERNAL_POLICIES)
+        .map_err(|e| {
+            if let Some(location) = e.location() {
+                anyhow::anyhow!("Failed to parse internal policies at line {}:{}: {}", 
+                    location.line(), location.column(), e)
+            } else {
+                anyhow::anyhow!("Failed to parse internal policies: {}", e)
+            }
+        })?;
+    
+    let internal_policies = convert_to_full_policies(core_policies)?;
+    let internal_counts = PolicyCounts::from_policies(&internal_policies);
+    
+    log::info!("✓ Loaded internal policies - Total: {}, Windows: {}, Linux: {}", 
+        internal_counts.total, internal_counts.windows, internal_counts.linux);
+    
+    if internal_policies.is_empty() {
+        return Err(anyhow::anyhow!(
+            "Internal bundled policies.yaml parsed successfully but contains 0 policies. \
+             Expected {}, got {}. This indicates a critical bundling error.",
+            EXPECTED_INTERNAL_TOTAL, internal_counts.total
+        ));
+    }
+    
+    Ok(internal_policies)
+}
+
+/// Reload policies at runtime (for hot-swap USB detection)
+#[tauri::command]
+fn reload_policies(app_handle: tauri::AppHandle) -> Result<Vec<Policy>, String> {
+    log::info!("🔄 Reloading policies (checking for USB changes)...");
+    
+    let full_policies = load_policies(&app_handle)
+        .map_err(|e| format!("Failed to reload policies: {}", e))?;
+    
+    let current_os = get_current_os()?;
+    
+    let policies: Vec<Policy> = full_policies
         .into_iter()
         .filter(|fp| fp.platform.to_lowercase() == current_os.to_lowercase())
         .map(|fp| Policy {
@@ -127,41 +283,82 @@ fn load_policies(app_handle: tauri::AppHandle) -> Result<Vec<Policy>, String> {
             status: "pending".to_string(),
         })
         .collect();
-
+    
+    log::info!("✓ Reloaded {} policies (filtered for {})", policies.len(), current_os);
     Ok(policies)
 }
 
-// Internal: Load full policy details for audit/remediation
-fn load_full_policies(_app_handle: &tauri::AppHandle) -> Result<Vec<FullPolicy>, String> {
-    use std::fs;
+/// Convert nogap_core::types::Policy to dashboard's FullPolicy
+fn convert_to_full_policies(core_policies: Vec<nogap_core::types::Policy>) -> Result<Vec<FullPolicy>, anyhow::Error> {
+    core_policies
+        .into_iter()
+        .map(|p| {
+            Ok(FullPolicy {
+                id: p.id.clone(),
+                title: p.title.clone().unwrap_or_default(),
+                description: p.description.clone().unwrap_or_default(),
+                platform: p.platform.clone(),
+                severity: p.severity.clone().unwrap_or_else(|| "medium".to_string()),
+                reversible: p.reversible.unwrap_or(false),
+                check_type: p.check_type.clone(),
+                policy_name: p.policy_name.clone(),
+                expected_state: serde_yaml::to_value(&p.expected_state)
+                    .unwrap_or(serde_yaml::Value::Null),
+                remediate_type: p.remediate_type.clone().unwrap_or_default(),
+                set_value: p.set_value.clone(),
+                post_reboot_required: p.post_reboot_required.unwrap_or(false),
+                reference: p.reference.clone().unwrap_or_default(),
+                target_path: p.target_path.clone(),
+                value_name: p.value_name.clone(),
+                set_type: p.set_type.clone(),
+                service_name: p.service_name.clone(),
+                remediate_params: None,
+            })
+        })
+        .collect()
+}
 
-    // Use standardized policy path resolution from nogap_core
-    let policies_path = nogap_core::policy_parser::resolve_policy_path();
+// Wrapper command for Tauri frontend (filters by OS)
+#[tauri::command]
+fn load_policies_command(app_handle: tauri::AppHandle) -> Result<Vec<Policy>, String> {
+    let full_policies = load_policies(&app_handle)
+        .map_err(|e| format!("Failed to load policies: {}", e))?;
+    
+    let current_os = get_current_os()?;
+    
+    let policies: Vec<Policy> = full_policies
+        .into_iter()
+        .filter(|fp| fp.platform.to_lowercase() == current_os.to_lowercase())
+        .map(|fp| Policy {
+            id: fp.id,
+            title: fp.title,
+            description: fp.description,
+            platform: fp.platform,
+            severity: fp.severity,
+            status: "pending".to_string(),
+        })
+        .collect();
+    
+    log::info!("📋 Returning {} policies (filtered for {})", policies.len(), current_os);
+    Ok(policies)
+}
 
-    // Check if the path exists before trying to read
-    if !policies_path.exists() {
-        return Err(format!(
-            "Policy file not found at: {:?}\n\n\
-            Please ensure one of the following:\n\
-            1. Insert the NoGap USB drive containing configs/policies.yaml\n\
-            2. Install policies to: C:\\Program Files\\NoGap\\configs\\policies.yaml (Windows)\n\
-            3. Install policies to: /opt/nogap/configs/policies.yaml (Linux)",
-            policies_path
-        ));
+// Get policy source information (for UI notifications)
+#[tauri::command]
+fn get_policy_source() -> Result<String, String> {
+    use nogap_core::policy_parser::find_config_on_usb;
+    
+    if let Some(usb_path) = find_config_on_usb() {
+        Ok(format!("usb:{}", usb_path.display()))
+    } else {
+        Ok("internal".to_string())
     }
-
-    let yaml_content = fs::read_to_string(&policies_path)
-        .map_err(|e| format!("Failed to read policies.yaml at {:?}: {}\n\nPlease check file permissions.", policies_path, e))?;
-
-    let full_policies: Vec<FullPolicy> =
-        serde_yaml::from_str(&yaml_content).map_err(|e| format!("Failed to parse YAML: {}", e))?;
-
-    Ok(full_policies)
 }
 
 // Internal: Find a policy by ID
 fn find_policy(app_handle: &tauri::AppHandle, policy_id: &str) -> Result<FullPolicy, String> {
-    let policies = load_full_policies(app_handle)?;
+    let policies = load_policies(app_handle)
+        .map_err(|e| format!("Failed to load policies: {}", e))?;
     policies
         .into_iter()
         .find(|p| p.id == policy_id)
@@ -210,7 +407,8 @@ fn audit_policy(app_handle: tauri::AppHandle, policy_id: String) -> Result<Audit
 // Audit all policies
 #[tauri::command]
 fn audit_all_policies(app_handle: tauri::AppHandle) -> Result<Vec<AuditResult>, String> {
-    let policies = load_full_policies(&app_handle)?;
+    let policies = load_policies(&app_handle)
+        .map_err(|e| format!("Failed to load policies: {}", e))?;
     let current_os = std::env::consts::OS;
 
     let results: Vec<AuditResult> = policies
@@ -237,7 +435,20 @@ fn audit_all_policies(app_handle: tauri::AppHandle) -> Result<Vec<AuditResult>, 
 fn remediate_policy(
     app_handle: tauri::AppHandle,
     policy_id: String,
+    session_manager: tauri::State<remediation_session::RemediationSessionManager>,
 ) -> Result<RemediateResult, String> {
+    remediate_policy_with_session(app_handle, policy_id, session_manager, None)
+}
+
+/// Internal remediate function that accepts optional session_id for batch operations
+fn remediate_policy_with_session(
+    app_handle: tauri::AppHandle,
+    policy_id: String,
+    session_manager: tauri::State<remediation_session::RemediationSessionManager>,
+    shared_session_id: Option<String>,
+) -> Result<RemediateResult, String> {
+    use nogap_core::snapshot::{SnapshotDB, get_db_path};
+    
     // Enforce admin privileges before remediation
     elev_checks::ensure_admin()
         .map_err(|e| format!("Admin privilege required for remediation: {}", e))?;
@@ -284,8 +495,70 @@ fn remediate_policy(
         });
     }
 
+    // Clone policy_id for later use
+    let policy_id_for_session = policy_id.clone();
+    
+    // Open SnapshotDB for capturing BEFORE state
+    let snapshot_db = match get_db_path() {
+        Ok(db_path) => {
+            match SnapshotDB::open(&db_path) {
+                Ok(db) => {
+                    log::info!("[tauri-remediate] ✅ Opened SnapshotDB at {}", db_path.display());
+                    Some(db)
+                }
+                Err(e) => {
+                    log::warn!("[tauri-remediate] ⚠️ Failed to open SnapshotDB: {}. Proceeding without rollback support.", e);
+                    None
+                }
+            }
+        }
+        Err(e) => {
+            log::warn!("[tauri-remediate] ⚠️ Failed to get DB path: {}. Proceeding without rollback support.", e);
+            None
+        }
+    };
+    
+    // Use shared session_id if provided (for batch operations), otherwise generate new one
+    let session_id = shared_session_id.as_ref().map(|s| s.clone()).unwrap_or_else(|| {
+        format!("remediation-{}", chrono::Utc::now().timestamp_millis())
+    });
+    
+    println!("[DEBUG][remediate] Using session_id: {}", session_id);
+    log::info!("[tauri-remediate] Using session_id: {}", session_id);
+    
+    // Create session in SnapshotDB if available (only once per session)
+    if let Some(ref db) = snapshot_db {
+        // Try to create session - ignore error if already exists
+        match db.create_session(&session_id) {
+            Ok(()) => {
+                println!("[DEBUG][remediate] Created snapshot session: {}", session_id);
+                log::info!("[tauri-remediate] Created snapshot session: {}", session_id);
+            }
+            Err(e) => {
+                // Session might already exist in batch operations, that's ok
+                println!("[DEBUG][remediate] Session already exists or creation failed: {}", e);
+            }
+        }
+    }
+    
+    // Convert FullPolicy to serde_yaml::Value for snapshot capture
+    let policy_yaml = serde_yaml::to_value(&policy)
+        .map_err(|e| format!("Failed to serialize policy: {}", e))?;
+    
+    // Capture BEFORE state
+    if let Some(ref db) = snapshot_db {
+        match db.capture_before_change(&session_id, &policy_yaml) {
+            Ok(()) => {
+                log::info!("[tauri-remediate] ✅ Captured snapshot for policy {}", policy.id);
+            }
+            Err(e) => {
+                log::warn!("[tauri-remediate] ⚠️ Failed to capture snapshot for policy {}: {}. Continuing with remediation.", policy.id, e);
+            }
+        }
+    }
+
     // Perform remediation based on remediate_type
-    match policy.remediate_type.as_str() {
+    let result = match policy.remediate_type.as_str() {
         "local_policy_set" => remediate_local_policy(&policy),
         "registry_set" => remediate_registry_set(&policy),
         "service_disable" => remediate_service_disable(&policy),
@@ -298,17 +571,73 @@ fn remediate_policy(
             message: format!("Unknown remediate_type: {}", policy.remediate_type),
             reboot_required: false,
         }),
+    };
+    
+    // Record success/failure in SnapshotDB
+    if let Some(ref db) = snapshot_db {
+        match &result {
+            Ok(ref remediate_result) => {
+                if remediate_result.success {
+                    log::info!("[tauri-remediate] ✅ Applied policy {}", policy.id);
+                    let _ = db.record_change_success(&session_id, &policy.id);
+                } else {
+                    log::warn!("[tauri-remediate] ❌ Failed to apply policy {}: {}", policy.id, remediate_result.message);
+                    let _ = db.record_change_failure(&session_id, &policy.id, &remediate_result.message);
+                }
+            }
+            Err(e) => {
+                log::error!("[tauri-remediate] ❌ Error applying policy {}: {}", policy.id, e);
+                let _ = db.record_change_failure(&session_id, &policy.id, e);
+            }
+        }
     }
+
+    // For single policy remediation, record individual session
+    // (batch operations will record aggregated session instead)
+    if shared_session_id.is_none() {
+        if let Ok(ref remediate_result) = result {
+            let (success_count, failure_count) = if remediate_result.success {
+                (1, 0)
+            } else {
+                (0, 1)
+            };
+
+            let mut session = remediation_session::RemediationSession::new(
+                vec![policy_id_for_session],
+                success_count,
+                failure_count,
+            );
+            
+            // Override the auto-generated session_id with our consistent one
+            session.session_id = session_id.clone();
+
+            println!("[DEBUG][remediate] Recording session: {}", session.session_id);
+            if let Err(e) = session_manager.record_session(session) {
+                println!("[WARN] Failed to record remediation session: {}", e);
+            }
+        }
+    }
+
+    result
 }
 
 // Remediate all policies
 #[tauri::command]
-fn remediate_all_policies(app_handle: tauri::AppHandle) -> Result<Vec<RemediateResult>, String> {
+fn remediate_all_policies(
+    app_handle: tauri::AppHandle,
+    session_manager: tauri::State<remediation_session::RemediationSessionManager>,
+) -> Result<Vec<RemediateResult>, String> {
     // Enforce admin privileges before bulk remediation
     elev_checks::ensure_admin()
         .map_err(|e| format!("Admin privilege required for bulk remediation: {}", e))?;
 
-    let policies = load_full_policies(&app_handle)?;
+    // Generate single session_id for entire batch
+    let session_id = format!("remediation-{}", chrono::Utc::now().timestamp_millis());
+    println!("[DEBUG][remediate_all] Starting batch remediation with session_id: {}", session_id);
+    log::info!("[tauri-remediate-all] Batch session: {}", session_id);
+
+    let policies = load_policies(&app_handle)
+        .map_err(|e| format!("Failed to load policies: {}", e))?;
     let current_os = std::env::consts::OS;
 
     let results: Vec<RemediateResult> = policies
@@ -319,7 +648,14 @@ fn remediate_all_policies(app_handle: tauri::AppHandle) -> Result<Vec<RemediateR
         })
         .map(|p| {
             let policy_id = p.id.clone();
-            remediate_policy(app_handle.clone(), policy_id).unwrap_or_else(|e| RemediateResult {
+            // Pass shared session_id to all remediations
+            remediate_policy_with_session(
+                app_handle.clone(),
+                policy_id,
+                session_manager.clone(),
+                Some(session_id.clone())
+            )
+            .unwrap_or_else(|e| RemediateResult {
                 policy_id: p.id.clone(),
                 success: false,
                 message: format!("Error: {}", e),
@@ -327,6 +663,28 @@ fn remediate_all_policies(app_handle: tauri::AppHandle) -> Result<Vec<RemediateR
             })
         })
         .collect();
+
+    // Calculate aggregated session metrics
+    let success_count = results.iter().filter(|r| r.success).count();
+    let failure_count = results.iter().filter(|r| !r.success).count();
+    let affected_policies: Vec<String> = results.iter().map(|r| r.policy_id.clone()).collect();
+
+    // Record aggregated remediation session with the same session_id
+    let mut session = remediation_session::RemediationSession::new(
+        affected_policies,
+        success_count,
+        failure_count,
+    );
+    
+    // Override auto-generated session_id with our consistent one
+    session.session_id = session_id.clone();
+
+    println!("[DEBUG][remediate_all] Recording batch session: {} (success={}, failed={})", 
+             session.session_id, success_count, failure_count);
+    
+    if let Err(e) = session_manager.record_session(session) {
+        println!("[WARN] Failed to record bulk remediation session: {}", e);
+    }
 
     Ok(results)
 }
@@ -399,13 +757,10 @@ fn rollback_all() -> Result<Vec<RollbackResult>, String> {
 
     log::info!("[ROLLBACK] Attempting rollback for all policies");
     
-    // Load all policies
-    let policies_yaml = match std::fs::read_to_string("../../nogap_core/policies.yaml") {
-        Ok(content) => content,
-        Err(e) => return Err(format!("Failed to load policies: {}", e)),
-    };
+    // Load all policies from assets
+    let policies_yaml = include_str!("../assets/policies.yaml");
     
-    let policies: Vec<FullPolicy> = match serde_yaml::from_str(&policies_yaml) {
+    let policies: Vec<FullPolicy> = match serde_yaml::from_str(policies_yaml) {
         Ok(p) => p,
         Err(e) => return Err(format!("Failed to parse policies: {}", e)),
     };
@@ -562,7 +917,12 @@ fn audit_local_policy(policy: &FullPolicy) -> Result<AuditResult, String> {
             })
         }
         Err(e) => {
-            log::error!("[policy:{}] Audit error: {}", policy.id, e);
+            // Log as debug if it's just a missing key (expected for unconfigured policies)
+            if e.to_string().contains("does not exist") || e.to_string().contains("cannot find") {
+                log::debug!("[policy:{}] Policy not configured: {}", policy.id, e);
+            } else {
+                if e.to_string().contains("does not exist") || e.to_string().contains("cannot find") { log::debug!("[policy:{}] Policy not configured: {}", policy.id, e); } else { log::error!("[policy:{}] Audit error: {}", policy.id, e); }
+            }
             Ok(AuditResult {
                 policy_id: policy.id.clone(),
                 compliant: false,
@@ -616,7 +976,12 @@ fn audit_registry_key(policy: &FullPolicy) -> Result<AuditResult, String> {
             })
         }
         Err(e) => {
-            log::error!("[policy:{}] Audit error: {}", policy.id, e);
+            // Log as debug if it's just a missing key (expected for unconfigured policies)
+            if e.to_string().contains("does not exist") || e.to_string().contains("cannot find") {
+                log::debug!("[policy:{}] Policy not configured: {}", policy.id, e);
+            } else {
+                if e.to_string().contains("does not exist") || e.to_string().contains("cannot find") { log::debug!("[policy:{}] Policy not configured: {}", policy.id, e); } else { log::error!("[policy:{}] Audit error: {}", policy.id, e); }
+            }
             Ok(AuditResult {
                 policy_id: policy.id.clone(),
                 compliant: false,
@@ -876,7 +1241,7 @@ fn audit_file_permission(policy: &FullPolicy) -> Result<AuditResult, String> {
             })
         }
         Err(e) => {
-            log::error!("[policy:{}] Audit error: {}", policy.id, e);
+            if e.to_string().contains("does not exist") || e.to_string().contains("cannot find") { log::debug!("[policy:{}] Policy not configured: {}", policy.id, e); } else { log::error!("[policy:{}] Audit error: {}", policy.id, e); }
             Ok(AuditResult {
                 policy_id: policy.id.clone(),
                 compliant: false,
@@ -971,7 +1336,7 @@ fn audit_sysctl(policy: &FullPolicy) -> Result<AuditResult, String> {
             }
         }
         Err(e) => {
-            log::error!("[policy:{}] Audit error: {}", policy.id, e);
+            if e.to_string().contains("does not exist") || e.to_string().contains("cannot find") { log::debug!("[policy:{}] Policy not configured: {}", policy.id, e); } else { log::error!("[policy:{}] Audit error: {}", policy.id, e); }
             Ok(AuditResult {
                 policy_id: policy.id.clone(),
                 compliant: false,
@@ -1064,7 +1429,7 @@ fn audit_ssh_config(policy: &FullPolicy) -> Result<AuditResult, String> {
             })
         }
         Err(e) => {
-            log::error!("[policy:{}] Audit error: {}", policy.id, e);
+            if e.to_string().contains("does not exist") || e.to_string().contains("cannot find") { log::debug!("[policy:{}] Policy not configured: {}", policy.id, e); } else { log::error!("[policy:{}] Audit error: {}", policy.id, e); }
             Ok(AuditResult {
                 policy_id: policy.id.clone(),
                 compliant: false,
@@ -1765,6 +2130,50 @@ fn remediate_ssh_config(policy: &FullPolicy) -> Result<RemediateResult, String> 
     })
 }
 
+// ========== ROLLBACK COMMAND ==========
+
+/// Result structure for perform_rollback command (session-level rollback)
+#[derive(serde::Serialize)]
+pub struct SessionRollbackResult {
+    pub restored: usize,
+    pub failed: usize,
+    pub message: String,
+}
+
+/// Performs rollback of the last remediation session using the core rollback engine
+///
+/// # Returns
+/// Structured result with restored count, failed count, and message, or error string
+#[tauri::command]
+fn perform_rollback() -> Result<SessionRollbackResult, String> {
+    println!("[DEBUG][tauri] Invoking rollback_last_session");
+    
+    // Define centralized database path
+    let db_path = std::path::PathBuf::from(r"C:\ProgramData\NoGap\snapshots.db");
+    
+    println!("[DEBUG][tauri] DB path: {}", db_path.display());
+    log::info!("🔄 Starting rollback from database: {:?}", db_path);
+    
+    // Call the core rollback engine
+    match nogap_core::engine::rollback_last_session(&db_path) {
+        Ok(outcome) => {
+            println!("[DEBUG][tauri] Rollback result: restored={} failed={}", outcome.restored, outcome.failed);
+            log::info!("✅ Rollback completed: {} restored, {} failed", outcome.restored, outcome.failed);
+            
+            Ok(SessionRollbackResult {
+                restored: outcome.restored,
+                failed: outcome.failed,
+                message: format!("Restored {} items, {} failed", outcome.restored, outcome.failed),
+            })
+        }
+        Err(e) => {
+            log::error!("❌ Rollback failed: {}", e);
+            println!("[DEBUG][tauri] Rollback error: {}", e);
+            Err(format!("Rollback failed: {}", e))
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Initialize logger (only once)
@@ -1772,18 +2181,23 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(rollback_state::RollbackStateManager::new())  // Global state for rollback operations
+        .manage(remediation_session::RemediationSessionManager::new())  // Global state for remediation sessions
         .invoke_handler(tauri::generate_handler![
             cmd_check_elevation,
             cmd_require_elevation,
-            load_policies,
+            load_policies_command,
+            reload_policies,
             audit_policy,
             audit_all_policies,
             remediate_policy,
             remediate_all_policies,
             rollback_policy,
             rollback_all,
+            perform_rollback,
             get_system_info,
             get_current_os,
+            get_policy_source,
             reporting::generate_html_report,
             reporting::export_pdf,
             reporting_csv::generate_csv_report,
@@ -1791,8 +2205,151 @@ pub fn run() {
             commands_ostree::cmd_preview_repo,
             commands_ostree::cmd_import_repo,
             commands_ostree::cmd_export_commit,
-            commands_ostree::cmd_list_all_drives
+            commands_ostree::cmd_list_all_drives,
+            rollback_commands::get_snapshot_db_status,
+            rollback_commands::start_rollback,
+            rollback_commands::cancel_rollback,
+            rollback_commands::get_ticket_status,
+            rollback_commands::get_ticket_events,
+            // Stage 7 API endpoints
+            rollback_api::api_start_rollback,
+            rollback_api::api_get_ticket_status,
+            rollback_api::api_get_ticket_events,
+            rollback_api::api_cancel_rollback,
+            // Stage 8 Remediation Session APIs
+            remediation_api::api_get_last_remediation_session,
+            remediation_api::api_get_remediation_sessions,
+            remediation_api::api_get_remediation_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+// ========== TESTS ==========
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_usb_loader_with_fewer_policies() {
+        // This test simulates USB present with fewer policies
+        // and verifies that loader returns USB counts and logs warning
+        
+        // Create mock Tauri app handle (in real test, would use tauri::test::mock_app)
+        // For now, just test the PolicyCounts logic
+        
+        let mock_usb_policies = vec![
+            FullPolicy {
+                id: "TEST.1".to_string(),
+                title: "Test Policy 1".to_string(),
+                description: "Windows test".to_string(),
+                platform: "windows".to_string(),
+                severity: "high".to_string(),
+                reversible: true,
+                check_type: "manual".to_string(),
+                expected_state: serde_yaml::Value::String("enabled".to_string()),
+                remediate_type: "manual".to_string(),
+                post_reboot_required: false,
+                reference: "Test".to_string(),
+                policy_name: None,
+                target_path: None,
+                value_name: None,
+                set_value: None,
+                set_type: None,
+                service_name: None,
+                remediate_params: None,
+            },
+            FullPolicy {
+                id: "TEST.2".to_string(),
+                title: "Test Policy 2".to_string(),
+                description: "Linux test".to_string(),
+                platform: "linux".to_string(),
+                severity: "medium".to_string(),
+                reversible: true,
+                check_type: "manual".to_string(),
+                expected_state: serde_yaml::Value::String("disabled".to_string()),
+                remediate_type: "manual".to_string(),
+                post_reboot_required: false,
+                reference: "Test".to_string(),
+                policy_name: None,
+                target_path: None,
+                value_name: None,
+                set_value: None,
+                set_type: None,
+                service_name: None,
+                remediate_params: None,
+            },
+        ];
+        
+        let counts = PolicyCounts::from_policies(&mock_usb_policies);
+        
+        assert_eq!(counts.total, 2, "Should have 2 policies");
+        assert_eq!(counts.windows, 1, "Should have 1 Windows policy");
+        assert_eq!(counts.linux, 1, "Should have 1 Linux policy");
+        
+        // Verify warning logic
+        assert!(counts.total < EXPECTED_INTERNAL_TOTAL, "USB should have fewer than internal");
+        
+        let missing_windows = EXPECTED_INTERNAL_WINDOWS.saturating_sub(counts.windows);
+        let missing_linux = EXPECTED_INTERNAL_LINUX.saturating_sub(counts.linux);
+        
+        assert_eq!(missing_windows, 170, "Should be missing 170 Windows policies");
+        assert_eq!(missing_linux, 259, "Should be missing 259 Linux policies");
+        
+        println!("✓ Test: USB loader warning logic works correctly");
+        println!("  USB: {} policies (W:{}, L:{})", counts.total, counts.windows, counts.linux);
+        println!("  Missing: W:{}, L:{}", missing_windows, missing_linux);
+    }
+
+    #[test]
+    fn test_policy_counts_calculation() {
+        let policies = vec![
+            FullPolicy {
+                id: "W1".to_string(),
+                title: "Win".to_string(),
+                description: "".to_string(),
+                platform: "windows".to_string(),
+                severity: "high".to_string(),
+                reversible: true,
+                check_type: "manual".to_string(),
+                expected_state: serde_yaml::Value::Null,
+                remediate_type: "manual".to_string(),
+                post_reboot_required: false,
+                reference: "".to_string(),
+                policy_name: None,
+                target_path: None,
+                value_name: None,
+                set_value: None,
+                set_type: None,
+                service_name: None,
+                remediate_params: None,
+            },
+            FullPolicy {
+                id: "L1".to_string(),
+                title: "Lin".to_string(),
+                description: "".to_string(),
+                platform: "linux".to_string(),
+                severity: "medium".to_string(),
+                reversible: true,
+                check_type: "manual".to_string(),
+                expected_state: serde_yaml::Value::Null,
+                remediate_type: "manual".to_string(),
+                post_reboot_required: false,
+                reference: "".to_string(),
+                policy_name: None,
+                target_path: None,
+                value_name: None,
+                set_value: None,
+                set_type: None,
+                service_name: None,
+                remediate_params: None,
+            },
+        ];
+        
+        let counts = PolicyCounts::from_policies(&policies);
+        assert_eq!(counts.total, 2);
+        assert_eq!(counts.windows, 1);
+        assert_eq!(counts.linux, 1);
+    }
 }

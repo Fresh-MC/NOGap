@@ -1,6 +1,7 @@
 // This file contains the core logic, snapshot engine, YAML parser, and policy manager for the NoGap project.
 
 // Week 1 Security Primitives
+pub mod baseline;
 pub mod policy_parser;
 pub mod privilege;
 pub mod secure_workspace;
@@ -13,7 +14,13 @@ pub mod types;
 // pub mod policy_sandbox;
 pub mod auto_signer;
 pub mod engine;
+mod engine_usb;  // Private helper module for USB-aware rollback
 pub mod platforms;
+pub mod restore_helpers;
+pub mod debug_log;
+
+// Test-only helpers (available in tests and cfg(test))
+pub mod test_helpers;
 
 // Week 3+ Air-Gap Features
 pub mod ostree_lite;

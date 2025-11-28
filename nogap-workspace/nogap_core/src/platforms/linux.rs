@@ -1608,3 +1608,140 @@ mod tests {
         assert!(!content.contains("PermitRootLogin yes"));
     }
 }
+
+// ========== ROLLBACK HELPER FUNCTIONS ==========
+
+/// Reads the current value of a target (file or sysctl)
+///
+/// # Arguments
+/// * `target_path` - Path in format "/path/to/file" or "sysctl:kernel.parameter"
+///
+/// # Returns
+/// `Ok(Some(value))` if target exists, `Ok(None)` if not found, `Err` on error
+pub fn read_current_value(target_path: &str) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+    inner_read_current_value(target_path).map_err(|e| e.into())
+}
+
+fn inner_read_current_value(target_path: &str) -> Result<Option<String>, String> {
+    if target_path.starts_with("sysctl:") {
+        // Sysctl parameter check
+        let param_name = target_path.strip_prefix("sysctl:").unwrap_or(target_path);
+        
+        #[cfg(target_os = "linux")]
+        {
+            use std::process::Command;
+            
+            let output = Command::new("sysctl")
+                .arg("-n")
+                .arg(param_name)
+                .output()
+                .map_err(|e| format!("Failed to read sysctl parameter: {}", e))?;
+            
+            if output.status.success() {
+                let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                Ok(Some(value))
+            } else {
+                Ok(None)
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(None)
+        }
+    } else {
+        // File content check
+        let file_path = Path::new(target_path);
+        
+        if !file_path.exists() {
+            return Ok(None);
+        }
+        
+        // Read entire file content
+        let content = fs::read_to_string(file_path)
+            .map_err(|e| format!("Failed to read file: {}", e))?;
+        
+        Ok(Some(content))
+    }
+}
+
+/// Writes a value to a target (file or sysctl)
+///
+/// # Arguments
+/// * `target_path` - Path in format "/path/to/file" or "sysctl:kernel.parameter"
+/// * `value` - Value to write
+pub fn write_target(target_path: &str, value: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    inner_write_target(target_path, value).map_err(|e| e.into())
+}
+
+fn inner_write_target(target_path: &str, value: &str) -> Result<(), String> {
+    if target_path.starts_with("sysctl:") {
+        // Sysctl parameter modification
+        let param_name = target_path.strip_prefix("sysctl:").unwrap_or(target_path);
+        
+        #[cfg(target_os = "linux")]
+        {
+            let sysctl = RealSysctlProvider;
+            sysctl.set(param_name, value)
+                .map_err(|e| format!("Failed to set sysctl parameter: {}", e))?;
+            
+            log::info!("✅ Restored sysctl: {} = {}", param_name, value);
+            Ok(())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            log::warn!("⚠️ Sysctl operations not supported on this platform");
+            Ok(())
+        }
+    } else {
+        // File write
+        let file_path = Path::new(target_path);
+        
+        // Ensure parent directory exists
+        if let Some(parent) = file_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create parent directory: {}", e))?;
+        }
+        
+        // Write content to file
+        let mut file = File::create(file_path)
+            .map_err(|e| format!("Failed to create file: {}", e))?;
+        
+        file.write_all(value.as_bytes())
+            .map_err(|e| format!("Failed to write to file: {}", e))?;
+        
+        log::info!("✅ Restored file: {}", target_path);
+        Ok(())
+    }
+}
+
+/// Deletes a target (file or sysctl)
+///
+/// # Arguments
+/// * `target_path` - Path in format "/path/to/file"
+///
+/// Note: Sysctl parameters cannot be deleted, only reset to defaults
+pub fn delete_target(target_path: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    inner_delete_target(target_path).map_err(|e| e.into())
+}
+
+fn inner_delete_target(target_path: &str) -> Result<(), String> {
+    if target_path.starts_with("sysctl:") {
+        log::warn!("⚠️ Sysctl parameters cannot be deleted, target: {}", target_path);
+        return Ok(());
+    }
+    
+    // File deletion
+    let file_path = Path::new(target_path);
+    
+    if !file_path.exists() {
+        log::debug!("File already deleted or doesn't exist: {}", target_path);
+        return Ok(());
+    }
+    
+    fs::remove_file(file_path)
+        .map_err(|e| format!("Failed to delete file: {}", e))?;
+    
+    log::info!("✅ Deleted file: {}", target_path);
+    Ok(())
+}
+

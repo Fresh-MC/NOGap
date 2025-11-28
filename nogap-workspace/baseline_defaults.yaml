@@ -1,0 +1,43 @@
+# Baseline Default Rollback States
+# Used when no snapshot exists for policy rollback operations
+# Schema matches the rollback JSON state structure in snapshot.rs
+
+defaults:
+  # Windows Registry Policy Default
+  - policy_id: "registry_disable_autorun"
+    platform: "windows"
+    state:
+      registry:
+        hive: "HKEY_LOCAL_MACHINE"
+        path: "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer"
+        key: "NoDriveTypeAutoRun"
+        value_type: "DWORD"
+        original_value: "0x00000000"
+        original_exists: true
+
+  # Windows Service Policy Default
+  - policy_id: "service_disable_telemetry"
+    platform: "windows"
+    state:
+      service:
+        name: "DiagTrack"
+        original_status: "running"
+        original_startup_type: "automatic"
+
+  # Linux Sysctl Policy Default
+  - policy_id: "sysctl_ipv4_forwarding"
+    platform: "linux"
+    state:
+      sysctl:
+        parameter: "net.ipv4.ip_forward"
+        original_value: "0"
+
+  # Linux File Permissions Policy Default
+  - policy_id: "file_permissions_shadow"
+    platform: "linux"
+    state:
+      file_permissions:
+        path: "/etc/shadow"
+        original_mode: "0640"
+        original_owner: "root"
+        original_group: "shadow"

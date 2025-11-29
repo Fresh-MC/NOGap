@@ -108,10 +108,12 @@ impl<'a> Widget for TableWidget<'a> {
         let visible_rows: Vec<Row> = self
             .rows
             .iter()
-            .enumerate()
             .skip(offset)
             .take(viewport_height)
-            .map(|(absolute_idx, row)| {
+            .enumerate()
+            .map(|(relative_idx, row)| {
+                // Calculate the absolute index by adding offset to the relative index
+                let absolute_idx = offset + relative_idx;
                 // Check if this absolute index matches the selected index
                 let style = if absolute_idx == self.selected {
                     Style::default()

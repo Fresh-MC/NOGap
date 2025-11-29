@@ -1,0 +1,64 @@
+{
+  "_comment": "Trusted Ed25519 public keys for verifying signed authority packages",
+  "_description": "Add public keys from USB authority creators here. Keys must be in hex format.",
+  
+  "keys": [
+    {
+      "name": "Primary Authority Key",
+      "key_id": "auth-primary-2024",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "algorithm": "Ed25519",
+      "purpose": "Sign update packages and policy changes",
+      "created_at": "2024-01-15T10:00:00Z",
+      "expires_at": null,
+      "enabled": true,
+      "comment": "Replace with actual base64-encoded Ed25519 public key (32 bytes)"
+    },
+    {
+      "name": "Secondary Authority Key",
+      "key_id": "auth-secondary-2024",
+      "public_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+      "algorithm": "Ed25519",
+      "purpose": "Backup signing authority",
+      "created_at": "2024-01-15T10:30:00Z",
+      "expires_at": "2025-12-31T23:59:59Z",
+      "enabled": true,
+      "comment": "Replace with actual base64-encoded Ed25519 public key (32 bytes)"
+    },
+    {
+      "name": "Emergency Authority Key",
+      "key_id": "auth-emergency-2024",
+      "public_key": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=",
+      "algorithm": "Ed25519",
+      "purpose": "Emergency updates and critical patches",
+      "created_at": "2024-02-01T08:00:00Z",
+      "expires_at": null,
+      "enabled": false,
+      "comment": "Disabled by default, enable only for emergency operations"
+    }
+  ],
+  
+  "metadata": {
+    "version": "1.0",
+    "last_updated": "2024-11-28T00:00:00Z",
+    "authority_contact": "security-team@example.com",
+    "key_rotation_policy_days": 365,
+    "minimum_keys_required": 1
+  },
+  
+  "validation_rules": {
+    "require_signature": true,
+    "allow_expired_keys": false,
+    "require_key_id_match": true,
+    "signature_format": "detached",
+    "signature_file_extension": ".sig"
+  },
+  
+  "instructions": {
+    "_note": "To generate a new Ed25519 key pair, use one of the following methods:",
+    "method_1_python": "python -c 'import nacl.signing; key = nacl.signing.SigningKey.generate(); print(key.verify_key.encode(encoder=nacl.encoding.Base64Encoder).decode())'",
+    "method_2_openssl": "openssl genpkey -algorithm ed25519 -out private.key && openssl pkey -in private.key -pubout -outform DER | tail -c 32 | base64",
+    "method_3_ssh": "ssh-keygen -t ed25519 -f key && ssh-keygen -e -m PKCS8 -f key.pub",
+    "_security_warning": "NEVER commit private keys to version control. Only public keys should be in this file."
+  }
+}

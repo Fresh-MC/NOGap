@@ -1,0 +1,278 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nogap.example.com/schemas/manifest.schema.json",
+  "title": "NOGap Policy Pack Manifest",
+  "description": "Schema for policy pack manifest files that define the structure and cryptographic identity of a policy pack",
+  "type": "object",
+  "required": ["id", "version", "root_hash", "signer_key_id"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier for the policy pack",
+      "pattern": "^[a-z0-9][a-z0-9-]*[a-z0-9]$",
+      "minLength": 3,
+      "maxLength": 64,
+      "examples": [
+        "baseline-hardening",
+        "cis-benchmark-level1",
+        "custom-security-policy"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "description": "Semantic version string following semver format",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "examples": [
+        "1.0.0",
+        "2.1.3",
+        "1.0.0-beta.1",
+        "3.0.0+20240101"
+      ]
+    },
+    "root_hash": {
+      "type": "string",
+      "description": "SHA-256 hash of the entire policy pack contents (excluding manifest files)",
+      "pattern": "^[a-f0-9]{64}$",
+      "minLength": 64,
+      "maxLength": 64,
+      "examples": [
+        "a3f5b8c2d1e6f4a9b7c8d5e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2"
+      ]
+    },
+    "signer_key_id": {
+      "type": "string",
+      "description": "Identifier of the Ed25519 key used to sign this manifest",
+      "minLength": 1,
+      "maxLength": 128,
+      "examples": [
+        "auth-primary-2024",
+        "signing-key-prod-01",
+        "emergency-key-backup"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Additional descriptive metadata about the policy pack",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Human-readable name of the policy pack",
+          "examples": ["Baseline Security Hardening", "CIS Benchmark Level 1"]
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed description of the policy pack purpose and contents",
+          "examples": [
+            "Implements baseline security hardening policies for all platforms",
+            "Applies CIS Benchmark Level 1 controls for enterprise environments"
+          ]
+        },
+        "author": {
+          "type": "string",
+          "description": "Author or organization that created the policy pack",
+          "examples": ["Security Team", "NOGap Maintainers"]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 timestamp when the policy pack was created",
+          "examples": ["2024-11-28T10:00:00Z"]
+        },
+        "target_platforms": {
+          "type": "array",
+          "description": "List of target platforms this policy pack supports",
+          "items": {
+            "type": "string",
+            "enum": ["windows", "linux", "macos", "all"]
+          },
+          "examples": [["windows", "linux"], ["all"]]
+        },
+        "severity": {
+          "type": "string",
+          "description": "Severity level of the policies in this pack",
+          "enum": ["low", "medium", "high", "critical"],
+          "examples": ["high"]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Tags for categorizing and searching policy packs",
+          "items": {
+            "type": "string"
+          },
+          "examples": [["hardening", "baseline", "production"]]
+        },
+        "changelog": {
+          "type": "string",
+          "description": "Changelog or release notes for this version",
+          "examples": [
+            "- Added firewall rules for SSH hardening\n- Updated password policies\n- Fixed bug in audit configuration"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "files": {
+      "type": "array",
+      "description": "List of all files included in the policy pack with their hashes",
+      "items": {
+        "type": "object",
+        "required": ["path", "hash", "size"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Relative path to the file within the policy pack",
+            "examples": [
+              "policies/baseline.yaml",
+              "scripts/apply_hardening.sh",
+              "configs/sshd_config"
+            ]
+          },
+          "hash": {
+            "type": "string",
+            "description": "SHA-256 hash of the file contents",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "size": {
+            "type": "integer",
+            "description": "File size in bytes",
+            "minimum": 0,
+            "examples": [1024, 4096, 102400]
+          },
+          "type": {
+            "type": "string",
+            "description": "Optional file type categorization",
+            "enum": ["policy", "script", "config", "documentation", "other"],
+            "examples": ["policy"]
+          },
+          "executable": {
+            "type": "boolean",
+            "description": "Whether the file should be marked as executable",
+            "default": false
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "description": "Other policy packs that this pack depends on",
+      "items": {
+        "type": "object",
+        "required": ["id", "version"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Policy pack ID of the dependency"
+          },
+          "version": {
+            "type": "string",
+            "description": "Required version or version range of the dependency",
+            "examples": ["1.0.0", "^2.0.0", ">=1.5.0 <2.0.0"]
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "Whether this dependency is optional",
+            "default": false
+          }
+        }
+      }
+    },
+    "compatibility": {
+      "type": "object",
+      "description": "Compatibility requirements for this policy pack",
+      "properties": {
+        "nogap_version": {
+          "type": "string",
+          "description": "Minimum NOGap version required",
+          "examples": ["0.1.0", ">=0.1.0"]
+        },
+        "os_versions": {
+          "type": "object",
+          "description": "Supported OS versions by platform",
+          "properties": {
+            "windows": {
+              "type": "array",
+              "items": {"type": "string"},
+              "examples": [["10", "11", "Server 2019", "Server 2022"]]
+            },
+            "linux": {
+              "type": "array",
+              "items": {"type": "string"},
+              "examples": [["Ubuntu 20.04", "Ubuntu 22.04", "RHEL 8", "RHEL 9"]]
+            },
+            "macos": {
+              "type": "array",
+              "items": {"type": "string"},
+              "examples": [["12.0", "13.0", "14.0"]]
+            }
+          }
+        }
+      }
+    },
+    "signature_metadata": {
+      "type": "object",
+      "description": "Metadata about the manifest signature",
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "description": "Signature algorithm used",
+          "enum": ["Ed25519"],
+          "default": "Ed25519"
+        },
+        "signed_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 timestamp when manifest was signed"
+        },
+        "signer_email": {
+          "type": "string",
+          "format": "email",
+          "description": "Email of the person who signed the manifest"
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "examples": [
+    {
+      "id": "baseline-hardening",
+      "version": "1.0.0",
+      "root_hash": "a3f5b8c2d1e6f4a9b7c8d5e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2",
+      "signer_key_id": "auth-primary-2024",
+      "metadata": {
+        "name": "Baseline Security Hardening",
+        "description": "Core security policies for all systems",
+        "author": "Security Team",
+        "created_at": "2024-11-28T10:00:00Z",
+        "target_platforms": ["windows", "linux", "macos"],
+        "severity": "high",
+        "tags": ["hardening", "baseline", "production"]
+      },
+      "files": [
+        {
+          "path": "policies/baseline.yaml",
+          "hash": "d8e9f1a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2",
+          "size": 4096,
+          "type": "policy"
+        },
+        {
+          "path": "scripts/apply.sh",
+          "hash": "e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3",
+          "size": 2048,
+          "type": "script",
+          "executable": true
+        }
+      ],
+      "dependencies": [],
+      "compatibility": {
+        "nogap_version": ">=0.1.0",
+        "os_versions": {
+          "windows": ["10", "11", "Server 2019"],
+          "linux": ["Ubuntu 20.04", "Ubuntu 22.04", "RHEL 8"],
+          "macos": ["12.0", "13.0"]
+        }
+      }
+    }
+  ]
+}

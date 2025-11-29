@@ -1,0 +1,9 @@
+# Minimal Manifest Example
+#
+# This is the absolute minimum required manifest.yaml file.
+# Only the four required fields are included.
+
+id: minimal-pack
+version: "1.0.0"
+root_hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+signer_key_id: "default-key"

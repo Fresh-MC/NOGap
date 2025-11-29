@@ -1,0 +1,34 @@
+# NOGap Dashboard - Kiosk Public Key Registry
+#
+# This registry stores trusted kiosk public keys for evidence pack verification.
+# Each kiosk must be registered before its evidence can be imported into the dashboard.
+#
+# Security:
+# - Keep this file secure and version controlled
+# - Only add kiosks with verified public keys
+# - Disable compromised kiosks instead of removing them (audit trail)
+# - Review registry regularly
+
+version: '1.0'
+updated: '2025-11-29T00:00:00Z'
+
+# Registered Kiosks
+kiosks:
+  # Example kiosk entry (replace with actual kiosks)
+  #
+  # kiosk-001:
+  #   public_key: "a1b2c3d4e5f6..."  # Ed25519 public key (64-character hex)
+  #   added_date: "2025-11-29T12:00:00Z"
+  #   description: "Production kiosk - Building A"
+  #   enabled: true
+  #
+  # kiosk-002:
+  #   public_key: "f6e5d4c3b2a1..."
+  #   added_date: "2025-11-29T13:00:00Z"
+  #   description: "Production kiosk - Building B"
+  #   enabled: true
+
+# Add kiosks using the CLI:
+#   python import_usb_b.py --add-kiosk kiosk-001 \
+#     --public-key <hex> \
+#     --description "Production kiosk"

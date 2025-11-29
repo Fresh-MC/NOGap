@@ -7,6 +7,42 @@ A native desktop application for auditing and remediating Windows and Linux secu
 
 ---
 
+## 📋 Stage 10: USB-B Evidence Importer
+
+**NEW**: Read-only, air-gapped ingestion of evidence packs from USB-B devices.
+
+### Quick Start (Evidence Import)
+
+```bash
+cd nogap_dashboard
+
+# Install dependencies
+pip install pyyaml cryptography zstandard
+
+# Register kiosk
+python import_usb_b.py --add-kiosk kiosk-001 \
+  --public-key <64-char-hex> \
+  --description "Production kiosk"
+
+# Import evidence from USB-B
+python import_usb_b.py --import /mnt/usbB
+
+# Query results
+python import_usb_b.py --list-imports
+python import_usb_b.py --query-hosts --status failed
+```
+
+**Features:**
+- ✅ Cryptographic verification (Ed25519 signatures)
+- ✅ Tamper detection (SHA256 hashes)
+- ✅ Kiosk registry management
+- ✅ SQLite database storage
+- ✅ JSON output for automation
+
+**Documentation:** See [DASHBOARD_INGESTION.md](docs/DASHBOARD_INGESTION.md) for complete guide.
+
+---
+
 ## 🚀 Features
 
 ### Stage 6 - Complete Audit & Remediation System

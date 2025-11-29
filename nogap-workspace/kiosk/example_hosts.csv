@@ -1,0 +1,11 @@
+hostname,ip,os,connection-type,port,username,auth-method
+web01,192.168.1.10,linux,ssh,22,admin,key
+web02,192.168.1.11,linux,ssh,22,admin,key
+db01,192.168.1.20,linux,ssh,22,dbadmin,key
+db02,192.168.1.21,linux,ssh,22,dbadmin,key
+app01,192.168.1.30,windows,winrm,5985,administrator,ntlm
+app02,192.168.1.31,windows,winrm,5985,administrator,ntlm
+cache01,192.168.1.40,linux,ssh,22,cache,key
+monitoring01,192.168.1.50,linux,ssh,22,monitor,key
+backup01,192.168.1.60,linux,ssh,22,backup,key
+jumpbox,192.168.1.100,linux,ssh,22,ops,key

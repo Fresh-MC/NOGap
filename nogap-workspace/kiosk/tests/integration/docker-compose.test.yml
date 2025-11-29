@@ -1,0 +1,72 @@
+# Docker Compose configuration for integration tests
+version: '3.8'
+
+services:
+  # Linux test host with SSH
+  linux-test-host:
+    image: ubuntu:22.04
+    container_name: nogap-test-linux
+    hostname: linux-test-host
+    ports:
+      - "2222:22"
+    environment:
+      - DEBIAN_FRONTEND=noninteractive
+    command: >
+      bash -c "
+      apt-get update &&
+      apt-get install -y openssh-server sudo python3 &&
+      useradd -m -s /bin/bash test &&
+      echo 'test:test' | chpasswd &&
+      echo 'test ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers &&
+      mkdir -p /run/sshd &&
+      /usr/sbin/sshd -D
+      "
+    networks:
+      - test-network
+
+  # Additional Linux host for multi-host tests
+  linux-test-host-2:
+    image: ubuntu:22.04
+    container_name: nogap-test-linux-2
+    hostname: linux-test-host-2
+    ports:
+      - "2223:22"
+    environment:
+      - DEBIAN_FRONTEND=noninteractive
+    command: >
+      bash -c "
+      apt-get update &&
+      apt-get install -y openssh-server sudo python3 &&
+      useradd -m -s /bin/bash test &&
+      echo 'test:test' | chpasswd &&
+      echo 'test ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers &&
+      mkdir -p /run/sshd &&
+      /usr/sbin/sshd -D
+      "
+    networks:
+      - test-network
+
+  # Windows test host with WinRM (if Windows containers supported)
+  # Note: Windows containers require Windows host with container support
+  # Commented out by default - uncomment if running on Windows host
+  # windows-test-host:
+  #   image: mcr.microsoft.com/windows/servercore:ltsc2022
+  #   container_name: nogap-test-windows
+  #   hostname: windows-test-host
+  #   ports:
+  #     - "5986:5986"
+  #   environment:
+  #     - ACCEPT_EULA=Y
+  #   command: >
+  #     powershell -Command "
+  #     Enable-PSRemoting -Force;
+  #     New-NetFirewallRule -DisplayName 'WinRM HTTPS' -Direction Inbound -LocalPort 5986 -Protocol TCP -Action Allow;
+  #     $cert = New-SelfSignedCertificate -DnsName 'windows-test-host' -CertStoreLocation Cert:\LocalMachine\My;
+  #     New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * -CertificateThumbPrint $cert.Thumbprint -Force;
+  #     "
+  #   networks:
+  #     - test-network
+
+networks:
+  test-network:
+    driver: bridge

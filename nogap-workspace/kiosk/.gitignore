@@ -1,0 +1,77 @@
+# NOGap Kiosk - Git Ignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+venv/
+ENV/
+env/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+tests/coverage_html/
+tests/coverage.xml
+*.cover
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+kiosk_reports/*.log
+kiosk_reports/*.json
+kiosk_reports/*.html
+
+# Data directories (sensitive)
+data/
+data/*.db
+data/*.db-journal
+
+# USB imported packages (can be large)
+usb/*.tar.gz
+usb/*.zip
+usb/*.sig
+usb/quarantine/
+
+# Configuration (may contain secrets)
+config/local_*.yaml
+config/*_credentials.json
+.env
+
+# OS specific
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.bak
+*.swp

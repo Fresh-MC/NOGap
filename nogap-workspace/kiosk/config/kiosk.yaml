@@ -1,0 +1,155 @@
+# NOGap Kiosk Mode Configuration
+# This file configures the kiosk orchestrator for air-gapped LAN push operations
+
+# Kiosk Identity
+kiosk:
+  name: "NOGap-Kiosk-01"
+  description: "Primary air-gapped update distribution kiosk"
+  location: "Server Room A"
+
+# Logging Configuration
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR, CRITICAL
+  max_log_size_mb: 100
+  backup_count: 5
+  log_to_file: true
+  log_to_console: true
+
+# Database Configuration
+database:
+  path: "data/kiosk.db"
+  backup_enabled: true
+  backup_interval_hours: 24
+
+# USB Import Settings
+usb:
+  auto_verify_signatures: true
+  quarantine_on_failure: true
+  import_directory: "usb"
+  max_package_size_mb: 5000
+  allowed_extensions:
+    - ".tar.gz"
+    - ".zip"
+    - ".signed"
+    - ".sig"
+
+# Deployment Configuration
+deployment:
+  # Parallel deployment settings
+  max_parallel_deployments: 10
+  deployment_timeout_minutes: 30
+  retry_on_failure: true
+  max_retries: 3
+  retry_delay_seconds: 60
+  
+  # Pre-deployment checks
+  verify_disk_space: true
+  min_disk_space_mb: 1000
+  verify_connectivity: true
+  connectivity_timeout_seconds: 10
+
+# Endpoint Configuration
+# Define target endpoints for deployment
+endpoints:
+  # Windows endpoints (WinRM)
+  - name: "win-server-01"
+    hostname: "192.168.1.10"
+    platform: "windows"
+    protocol: "winrm"
+    port: 5985  # 5985 for HTTP, 5986 for HTTPS
+    username: "Administrator"
+    password_env: "KIOSK_WIN_PASSWORD"  # Read from environment variable
+    verify_ssl: false
+    enabled: true
+    
+  - name: "win-workstation-01"
+    hostname: "192.168.1.20"
+    platform: "windows"
+    protocol: "winrm"
+    port: 5985
+    username: "Administrator"
+    password_env: "KIOSK_WIN_PASSWORD"
+    verify_ssl: false
+    enabled: true
+
+  # Linux endpoints (SSH)
+  - name: "linux-server-01"
+    hostname: "192.168.1.30"
+    platform: "linux"
+    protocol: "ssh"
+    port: 22
+    username: "root"
+    ssh_key_path: "/root/.ssh/id_ed25519"
+    password_env: null
+    verify_host_key: true
+    enabled: true
+    
+  - name: "linux-server-02"
+    hostname: "192.168.1.31"
+    platform: "linux"
+    protocol: "ssh"
+    port: 22
+    username: "nogap-admin"
+    ssh_key_path: "/root/.ssh/id_ed25519"
+    password_env: null
+    verify_host_key: true
+    enabled: true
+
+  # macOS endpoints (SSH)
+  - name: "macos-workstation-01"
+    hostname: "192.168.1.40"
+    platform: "macos"
+    protocol: "ssh"
+    port: 22
+    username: "admin"
+    ssh_key_path: "/root/.ssh/id_ed25519"
+    password_env: null
+    verify_host_key: true
+    enabled: false  # Disabled by default
+
+# Rollback Configuration
+rollback:
+  enabled: true
+  keep_previous_versions: 3
+  auto_rollback_on_failure: true
+  rollback_timeout_minutes: 15
+
+# Reporting Configuration
+reporting:
+  generate_on_completion: true
+  report_format: "json"  # json, html, both
+  include_verbose_logs: false
+  retention_days: 90
+  auto_cleanup_old_reports: true
+
+# Security Settings
+security:
+  require_signature_verification: true
+  allow_unsigned_packages: false
+  enforce_tls: false  # Set to true for production with proper certificates
+  audit_all_operations: true
+  
+# Notification Settings (future enhancement)
+notifications:
+  enabled: false
+  email:
+    smtp_server: ""
+    smtp_port: 587
+    from_address: ""
+    to_addresses: []
+  webhook:
+    url: ""
+    enabled: false
+
+# Performance Tuning
+performance:
+  chunk_size_kb: 8192
+  compression_enabled: true
+  compression_level: 6  # 1-9, higher = more compression
+  network_buffer_size_kb: 64
+
+# Maintenance
+maintenance:
+  auto_cleanup_enabled: true
+  cleanup_after_days: 30
+  vacuum_database_on_startup: false

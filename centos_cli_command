@@ -1,0 +1,4 @@
+praveena@localhost:~/Pictures/new_nogap_cent/NOGap/nogap-workspace$ cd /home/praveena/Pictures/new_nogap_cent/NOGap/nogap-workspace
+sudo ./target/release/nogap-cli tui --policies nogap_core/policies.yaml
+[sudo] password for praveena: 
+praveena@localhost:~/Pictures/new_nogap_cent/NOGap/nogap-workspace$ 

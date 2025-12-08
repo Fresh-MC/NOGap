@@ -1,163 +1,17 @@
-stage 1
-You are assisting in converting a large policies.yaml file for a security hardening engine.
+NOGap Policy Conversion - Complete Automation Suite
+Created a full pipeline to convert 253 manual Linux security policies into executable audit/remediation commands:
 
-TASK:
-Write a Python script using ruamel.yaml that:
-1. Loads `policies.yaml` (preserve order).
-2. Finds all policies where:
-      platform == "linux"
-      AND (check_type == "manual" OR remediate_type == "manual")
-3. Print a clean table (CSV or aligned columns) of:
-      id, title, check_type, remediate_type
-4. Script must NOT modify the original file.
-5. Output only the Python code.
+Scripts Created:
 
-Goal: This script helps identify all manual Linux policies before conversion.
+find_manual_linux_policies.py - Identified 253 policies with check_type: manual
+convert_manual_policies.py - Auto-converts using 8 heuristic patterns (kernel modules, mount options, sysctl, file perms, packages, services, etc.)
+patch_revert_commands.py - Adds revert command placeholders
+validate_policies.py - Validates schema compliance
+run_audit_dryrun.sh - Production audit script with safety checks and logging
+test_snapshot_workflow.sh - Demonstrates snapshot creation, hardening, and rollback
+.github/workflows/nogap-policy-ci.yml - CI/CD workflow that validates policies and runs audits in CentOS containers on every commit
+Documentation:
 
-stage 2
-TASK:
-Create a YAML or Markdown mapping table that defines how to convert Linux
-manual policies into actionable rule types. For each conversion pattern include:
-
-- manual pattern → new check_type
-- required fields
-- corresponding remediate_type
-- example snippet
-
-Cover these cases:
-1. Audit boot param audit=1
-2. auditd package/service
-3. mount options (nosuid/noexec/nodev)
-4. file permissions / ownership
-5. sysctl parameters
-6. true manual inspection → instructional_manual
-
-Output: A single structured conversion guide that will be used by developers.
-
-stage 3:
-TASK:
-Generate a YAML block named `schema:` that will be inserted at the top of
-policies.yaml. The schema must include:
-
-- version
-- list of accepted linux check_types:
-    kernel_cmdline, package, service, fstab_entry,
-    file, sysctl, command, instructional_manual
-- list of required fields for each check_type
-- comment headers for readability
-
-Output ONLY the YAML block.
-
-stage 4:TASK:
-For these Linux manual policies, generate fully structured actionable YAML replacements:
-1. Ensure auditing starts before auditd (audit=1)
-2. Ensure auditd package installed
-3. Ensure auditd service enabled and active
-4. Ensure nosuid option set on /var/tmp
-5. Ensure audit log file mode == 0600
-6. Ensure net.ipv4.ip_forward = 0
-
-For each:
-- keep original ids/titles
-- add expected_state
-- use CentOS-safe remediation commands
-- include revert_cmds
-- mark reversible: true
-
-Output: READY-TO-PASTE YAML blocks only (no explanation).
-
-stage 5:
-TASK:
-Write a Python script using ruamel.yaml that:
-
-1. Loads `policies.yaml`
-2. Scans for Linux policies with manual check/remediate types
-3. Applies HEURISTICS:
-   - titles containing "audit", "auditd", or "audit=" → convert to package/service/kernel_cmdline
-   - titles containing nosuid/noexec/nodev → fstab_entry
-   - titles referencing /var/log /audit.log → file mode check
-   - titles mentioning sysctl or common kernel keys → sysctl check
-   - otherwise → instructional_manual with guidance copied from description
-4. Adds empty `revert_cmds` and sets `reversible: true` if remediation exists
-5. Writes a new file `policies.suggested.yaml` WITHOUT overwriting original
-6. Prints summary: total converted + list of ids
-
-Output ONLY the complete Python script.
-
-stage 6:
-TASK:
-Write a Python script that:
-
-1. Loads `policies.suggested.yaml`
-2. For any policy that contains a `remediation` block but NO `revert_cmds`,
-   add:
-       revert_cmds:
-         - "# TODO: fill revert commands"
-       reversible: true
-3. Save changes IN-PLACE
-4. Print summary: how many were patched
-
-Output only the Python script.
-
- stage 7:
-TASK:
-Write a Python script that validates Linux policy entries from policies.suggested.yaml.
-
-Validation rules:
-- Fail if check_type not in:
-    kernel_cmdline, package, service, fstab_entry,
-    file, sysctl, command, instructional_manual
-- For each type, ensure the following required fields:
-    package → package_name
-    service → service_name
-    file → path
-    sysctl → key
-    kernel_cmdline → target
-- Print error list with id + missing fields
-- If no errors, print "Schema OK"
-
-Output ONLY the Python script.
-
-stage 8:"
-TASK:
-Generate a set of shell commands and documentation that explains how to run:
-
-`nogap-cli --audit --dry-run`  
-on CentOS, using the updated policies file.
-
-Instructions must include:
-- running as sudo
-- using workspace folder
-- capturing logs
-- verifying no Unsupported check_type errors
-- verifying manual/instructional entries show guidance instead of fatal errors
-
-Output: a single documented bash script + notes.
-
-stage 9
-TASK:
-Generate a documented bash workflow that demonstrates:
-
-1. Running nogap-cli with snapshot creation
-   --harden on a single Linux policy (example id B.8.b.i.1)
-2. Verifying snapshot created
-3. Running rollback using the snapshot ID
-4. Showing how revert_cmds are executed
-5. Warning about testing ONLY in VM first
-
-Output: one clean, step-by-step guide with exact commands.
-
-stage 10:
-TASK:
-Generate a complete GitHub Actions workflow (.yml) that:
-
-1. Runs on every push and PR involving policies.yaml
-2. Installs Python + ruamel.yaml
-3. Runs the YAML validator script from Stage 7
-4. Starts a CentOS container using docker or podman
-5. Runs:
-      nogap-cli --audit --dry-run
-   inside the container using the updated policies file
-6. Uploads logs as artifacts
-
-Output ONLY the final YAML workflow file.
+POLICY_CONVERSION_GUIDE.md - 11 conversion patterns with examples
+manual_linux_policies.csv - List of 253 policies needing conversion
+Status: All scripts ready to execute. Workflow is: analyze → convert → patch → validate → test → deploy. Everything is non-destructive (outputs to policies.suggested.yaml) with comprehensive logging and safety checks.

@@ -1,0 +1,1 @@
+"The system shows a 'Remediation failed: Unknown remediation_type: manual' error when I click 'Remediate' on the 'Ensure cramsfs kernel module is not available' policy in the security dashboard. The dashboard cannot automatically apply the fix."

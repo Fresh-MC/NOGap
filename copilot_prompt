@@ -1,17 +1,61 @@
-NOGap Policy Conversion - Complete Automation Suite
-Created a full pipeline to convert 253 manual Linux security policies into executable audit/remediation commands:
+You are helping build the complete NOGap Linux Policy Conversion Automation Suite.
 
-Scripts Created:
+I already have the following tools:
+- find_manual_linux_policies.py
+- convert_manual_policies.py
+- patch_revert_commands.py
+- validate_policies.py
+- run_audit_dryrun.sh
+- test_snapshot_workflow.sh
+- .github/workflows/nogap-policy-ci.yml
+- POLICY_CONVERSION_GUIDE.md
+- manual_linux_policies.csv
 
-find_manual_linux_policies.py - Identified 253 policies with check_type: manual
-convert_manual_policies.py - Auto-converts using 8 heuristic patterns (kernel modules, mount options, sysctl, file perms, packages, services, etc.)
-patch_revert_commands.py - Adds revert command placeholders
-validate_policies.py - Validates schema compliance
-run_audit_dryrun.sh - Production audit script with safety checks and logging
-test_snapshot_workflow.sh - Demonstrates snapshot creation, hardening, and rollback
-.github/workflows/nogap-policy-ci.yml - CI/CD workflow that validates policies and runs audits in CentOS containers on every commit
-Documentation:
+GOAL:
+Generate a single, unified orchestrator script called:
+    nogap_policy_conversion_pipeline.sh
 
-POLICY_CONVERSION_GUIDE.md - 11 conversion patterns with examples
-manual_linux_policies.csv - List of 253 policies needing conversion
-Status: All scripts ready to execute. Workflow is: analyze → convert → patch → validate → test → deploy. Everything is non-destructive (outputs to policies.suggested.yaml) with comprehensive logging and safety checks.
+This script must:
+1. Take arguments like:
+      --input policies.yaml
+      --output policies.suggested.yaml
+      --workspace ./workspace
+      --ci-mode (optional)
+      --dry-run (optional)
+
+2. Execute the full pipeline in order:
+      a) Run find_manual_linux_policies.py and print count
+      b) Run convert_manual_policies.py → produce policies.suggested.yaml
+      c) Run patch_revert_commands.py on suggested file
+      d) Run validate_policies.py and halt on error
+      e) Run run_audit_dryrun.sh using the suggested file
+      f) Run test_snapshot_workflow.sh (optional when in VM)
+      g) If --ci-mode is enabled:
+            - produce artifacts
+            - set exit codes appropriate for GitHub Actions
+
+3. Implement:
+      - safety checks (must not overwrite original policies.yaml)
+      - clear log sections ("[STEP] Converting...", "[OK] Validation passed", etc.)
+      - exit-on-failure behavior with readable errors
+      - timestamps, command tracing, and colored output
+
+4. Output:
+      - Complete bash script with comments
+      - POSIX compliant
+      - Works on CentOS, Ubuntu (for local testing), and GH Actions runners
+
+5. At the end, show a summary:
+      Total manual policies found
+      Total successfully converted
+      Validation status
+      Audit dry-run status
+      Snapshot workflow status
+      CI compliance
+
+Deliver:
+- A fully written, production-ready orchestrator script.
+- No placeholders—use real commands based on the scripts I already have.
+- Keep everything SAFE and NON-DESTRUCTIVE unless --approve-remediation is explicitly provided.
+
+This will be the official "single entry point" for NOGap Linux policy conversion and testing.

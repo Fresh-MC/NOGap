@@ -119,16 +119,87 @@ fn load_policies(app_handle: tauri::AppHandle) -> Result<Vec<Policy>, String> {
 
 // Internal: Load full policy details for audit/remediation
 fn load_full_policies(_app_handle: &tauri::AppHandle) -> Result<Vec<FullPolicy>, String> {
-    use std::fs;
-
     // Use standardized policy path resolution from nogap_core
     let policies_path = nogap_core::policy_parser::resolve_policy_path();
 
-    let yaml_content = fs::read_to_string(&policies_path)
-        .map_err(|e| format!("Failed to read policies.yaml at {:?}: {}", policies_path, e))?;
+    // Use nogap_core's load_policy which includes SHA-256 integrity verification
+    let policies = nogap_core::policy_parser::load_policy(
+        policies_path
+            .to_str()
+            .ok_or_else(|| "Invalid policy path".to_string())?,
+    )
+    .map_err(|e| {
+        // Map PolicyError to user-friendly string with special handling for integrity failures
+        match e {
+            nogap_core::policy_parser::PolicyError::IntegrityCheckFailed(msg) => {
+                format!("🔒 SECURITY ALERT: Policy file integrity verification failed!\n\n{}\n\nThe policy file may have been tampered with. Please verify the file's authenticity before proceeding.", msg)
+            }
+            _ => format!("Failed to load policies: {}", e),
+        }
+    })?;
 
-    let full_policies: Vec<FullPolicy> =
-        serde_yaml::from_str(&yaml_content).map_err(|e| format!("Failed to parse YAML: {}", e))?;
+    // Convert nogap_core::types::Policy to FullPolicy (dashboard's simplified type)
+    // FullPolicy has only 14 fields (vs Policy's 30+ fields)
+    let full_policies: Vec<FullPolicy> = policies
+        .into_iter()
+        .map(|p| {
+            // Convert expected_state from nogap_core enum to YamlValue
+            let expected_state = match p.expected_state {
+                Some(nogap_core::types::ExpectedState::String(s)) => {
+                    YamlValue::String(s)
+                }
+                Some(nogap_core::types::ExpectedState::Map { operator, value }) => {
+                    let mut map = serde_yaml::Mapping::new();
+                    map.insert(
+                        YamlValue::String("operator".to_string()),
+                        YamlValue::String(operator),
+                    );
+                    map.insert(YamlValue::String("value".to_string()), value);
+                    YamlValue::Mapping(map)
+                }
+                None => YamlValue::Null,
+            };
+
+            // Convert remediate_params from nogap_core struct to HashMap<String, YamlValue>
+            let remediate_params = p.remediate_params.map(|rp| {
+                let mut map = HashMap::new();
+                if let Some(stop) = rp.stop {
+                    map.insert("stop".to_string(), YamlValue::Bool(stop));
+                }
+                if let Some(disable) = rp.disable {
+                    map.insert("disable".to_string(), YamlValue::Bool(disable));
+                }
+                if let Some(start) = rp.start {
+                    map.insert("start".to_string(), YamlValue::Bool(start));
+                }
+                if let Some(enable) = rp.enable {
+                    map.insert("enable".to_string(), YamlValue::Bool(enable));
+                }
+                map
+            });
+
+            FullPolicy {
+                id: p.id,
+                title: p.title.unwrap_or_default(),
+                description: p.description.unwrap_or_default(),
+                platform: p.platform,
+                severity: p.severity.unwrap_or_default(),
+                reversible: p.reversible.unwrap_or(false),
+                check_type: p.check_type,
+                expected_state,
+                remediate_type: p.remediate_type.unwrap_or_default(),
+                post_reboot_required: p.post_reboot_required.unwrap_or(false),
+                reference: p.reference.unwrap_or_default(),
+                policy_name: p.policy_name,
+                target_path: p.target_path,
+                value_name: p.value_name,
+                set_value: p.set_value,
+                set_type: p.set_type,
+                service_name: p.service_name,
+                remediate_params,
+            }
+        })
+        .collect();
 
     Ok(full_policies)
 }

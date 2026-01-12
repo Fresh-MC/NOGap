@@ -13,7 +13,16 @@ mod utils;
 mod windows_registry;
 
 #[cfg(target_os = "windows")]
+mod windows_gpo;
+
+#[cfg(target_os = "windows")]
 mod windows_secedit;
+
+#[cfg(target_os = "windows")]
+mod windows_service;
+
+#[cfg(target_os = "windows")]
+mod windows_user_rights;
 
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value as YamlValue;
@@ -29,6 +38,45 @@ pub struct Policy {
     pub status: String,
 }
 
+/// Registry configuration for the NEW schema
+#[derive(Debug, Clone, Deserialize)]
+pub struct RegistryConfig {
+    pub path: String,
+    /// Optional: Required for check_type="registry", omitted for check_type="registry_multi"
+    #[serde(default)]
+    pub value_name: Option<String>,
+    #[serde(default = "default_registry_type")]
+    pub value_type: String,
+}
+
+fn default_registry_type() -> String {
+    "DWORD".to_string()
+}
+
+/// GPO configuration for check_type: "gpo"
+#[derive(Debug, Clone, Deserialize)]
+pub struct GpoConfig {
+    pub path: String,
+    pub value_name: String,
+}
+
+/// User Rights Assignment configuration for check_type: "user_rights"
+#[derive(Debug, Clone, Deserialize)]
+pub struct UserRightsConfig {
+    /// The privilege constant name (e.g., "SeDenyRemoteInteractiveLogonRight")
+    pub privilege: String,
+    /// List of principals (account names or SIDs) that should have this right
+    #[serde(default)]
+    pub principals: Vec<String>,
+    /// Comparison mode: "exact", "must_include", "must_exclude", "only_allow"
+    #[serde(default = "default_user_rights_mode")]
+    pub mode: String,
+}
+
+fn default_user_rights_mode() -> String {
+    "exact".to_string()
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct FullPolicy {
     pub id: String,
@@ -38,7 +86,10 @@ pub struct FullPolicy {
     pub severity: String,
     pub reversible: bool,
     pub check_type: String,
-    pub expected_state: YamlValue,
+    /// Expected state for compliance checking. Optional for check_types like user_rights
+    /// that use their own configuration (e.g., user_rights.privilege, user_rights.principals).
+    #[serde(default)]
+    pub expected_state: Option<YamlValue>,
     pub remediate_type: String,
     pub post_reboot_required: bool,
     pub reference: String,
@@ -51,11 +102,22 @@ pub struct FullPolicy {
     #[serde(default)]
     pub set_value: Option<YamlValue>,
     #[serde(default)]
+    pub set_state: Option<YamlValue>,
+    #[serde(default)]
     pub set_type: Option<String>,
     #[serde(default)]
     pub service_name: Option<String>,
     #[serde(default)]
     pub remediate_params: Option<HashMap<String, YamlValue>>,
+    /// NEW schema: nested registry configuration
+    #[serde(default)]
+    pub registry: Option<RegistryConfig>,
+    /// GPO configuration for check_type: "gpo"
+    #[serde(default)]
+    pub gpo: Option<GpoConfig>,
+    /// User Rights Assignment configuration for check_type: "user_rights"
+    #[serde(default)]
+    pub user_rights: Option<UserRightsConfig>,
     /// If true, missing registry key or value indicates compliance (secure default behavior)
     #[serde(default)]
     pub missing_is_compliant: bool,
@@ -64,11 +126,101 @@ pub struct FullPolicy {
     pub missing_compliant_message: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+/// Compliance state for audit results
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ComplianceState {
+    /// Policy is compliant with expected state
+    Compliant,
+    /// Policy is not compliant with expected state
+    NonCompliant,
+    /// Policy was remediated (may require reboot)
+    Remediated,
+    /// Policy has a rollback available
+    RollbackAvailable,
+    /// Policy check resulted in an error
+    Error,
+}
+
+#[derive(Debug, Serialize, Deserialize, Default)]
 pub struct AuditResult {
+    #[serde(default)]
     pub policy_id: String,
+    #[serde(default)]
     pub compliant: bool,
+    #[serde(default)]
     pub message: String,
+    /// New field: explicit compliance state
+    #[serde(default = "default_audit_state")]
+    pub state: Option<ComplianceState>,
+    /// New field: whether rollback is available for this policy
+    #[serde(default)]
+    pub rollback_available: bool,
+    /// New field: whether this state was created by remediation (key/path didn't exist before)
+    #[serde(default)]
+    pub created_by_remediation: bool,
+}
+
+fn default_audit_state() -> Option<ComplianceState> {
+    None
+}
+
+impl AuditResult {
+    /// Create a new AuditResult with explicit compliance state
+    pub fn new(policy_id: impl Into<String>, compliant: bool, message: impl Into<String>) -> Self {
+        let state = if compliant {
+            ComplianceState::Compliant
+        } else {
+            ComplianceState::NonCompliant
+        };
+        
+        Self {
+            policy_id: policy_id.into(),
+            compliant,
+            message: message.into(),
+            state: Some(state),
+            rollback_available: false,
+            created_by_remediation: false,
+        }
+    }
+
+    /// Create an error audit result
+    pub fn error(policy_id: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            policy_id: policy_id.into(),
+            compliant: false,
+            message: message.into(),
+            state: Some(ComplianceState::Error),
+            rollback_available: false,
+            created_by_remediation: false,
+        }
+    }
+
+    /// Update rollback availability status and check if key was created by remediation
+    pub fn with_rollback_check(mut self, db_path: &str) -> Self {
+        self.rollback_available = nogap_core::remediation_tracker::has_rollback_available_by_path(
+            db_path,
+            &self.policy_id,
+        )
+        .unwrap_or(false);
+        
+        // Check if this state was created by remediation (key_created flag in snapshot)
+        if self.rollback_available {
+            if let Ok(Some(snapshot)) = nogap_core::remediation_tracker::load_remediation_snapshot_by_path(
+                db_path,
+                &self.policy_id,
+            ) {
+                self.created_by_remediation = snapshot.key_created;
+            }
+        }
+        
+        // Update state if rollback is available
+        if self.rollback_available {
+            self.state = Some(ComplianceState::RollbackAvailable);
+        }
+        
+        self
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -128,9 +280,17 @@ fn load_full_policies(_app_handle: &tauri::AppHandle) -> Result<Vec<FullPolicy>,
 
     // Use standardized policy path resolution from nogap_core
     let policies_path = nogap_core::policy_parser::resolve_policy_path();
+    
+    log::info!("[POLICY] Resolved policy path: {:?}", policies_path);
 
     let yaml_content = fs::read_to_string(&policies_path)
-        .map_err(|e| format!("Failed to read policies.yaml at {:?}: {}", policies_path, e))?;
+        .map_err(|e| {
+            log::error!("[POLICY] Failed to read policies.yaml at {:?}: {}", policies_path, e);
+            format!(
+                "Failed to read policies.yaml at {:?}: {}\n\nTo fix this issue, set the NOGAP_POLICY_PATH environment variable to point to your policies.yaml file, or ensure the file exists at: D:\\Project-26\\NOGap\\nogap-workspace\\nogap_core\\policies.yaml",
+                policies_path, e
+            )
+        })?;
 
     let full_policies: Vec<FullPolicy> =
         serde_yaml::from_str(&yaml_content).map_err(|e| format!("Failed to parse YAML: {}", e))?;
@@ -160,29 +320,32 @@ fn audit_policy(app_handle: tauri::AppHandle, policy_id: String) -> Result<Audit
     if (policy_platform == "windows" && current_os != "windows")
         || (policy_platform == "linux" && current_os != "linux")
     {
-        return Ok(AuditResult {
+        return Ok(AuditResult::new(
             policy_id,
-            compliant: false,
-            message: format!(
+            false,
+            format!(
                 "Policy is for {} but current OS is {}",
                 policy_platform, current_os
             ),
-        });
+        ));
     }
 
     // Perform audit based on check_type
     match policy.check_type.as_str() {
         "local_policy" => audit_local_policy(&policy),
-        "registry_key" => audit_registry_key(&policy),
-        "service_status" => audit_service_status(&policy),
-        "file_permission" => audit_file_permission(&policy),
+        "registry" => audit_registry_key(&policy),
+        "service" | "service_status" => audit_service_status(&policy),
+        "file_permissions" => audit_file_permission(&policy),
         "sysctl" => audit_sysctl(&policy),
         "ssh_config" => audit_ssh_config(&policy),
-        _ => Ok(AuditResult {
+        "audit_policy" => audit_audit_policy(&policy),
+        "gpo" => audit_gpo(&policy),
+        "user_rights" => audit_user_rights(&policy),
+        _ => Ok(AuditResult::new(
             policy_id,
-            compliant: false,
-            message: format!("Unknown check_type: {}", policy.check_type),
-        }),
+            false,
+            format!("Unknown check_type: {}", policy.check_type),
+        )),
     }
 }
 
@@ -200,11 +363,10 @@ fn audit_all_policies(app_handle: tauri::AppHandle) -> Result<Vec<AuditResult>, 
         })
         .map(|p| {
             let policy_id = p.id.clone();
-            audit_policy(app_handle.clone(), policy_id).unwrap_or_else(|e| AuditResult {
-                policy_id: p.id.clone(),
-                compliant: false,
-                message: format!("Error: {}", e),
-            })
+            audit_policy(app_handle.clone(), policy_id).unwrap_or_else(|e| AuditResult::error(
+                p.id.clone(),
+                format!("Error: {}", e),
+            ))
         })
         .collect();
 
@@ -297,6 +459,9 @@ fn remediate_policy(
         "file_permission_set" => remediate_file_permission(&policy),
         "sysctl_set" => remediate_sysctl(&policy),
         "ssh_config_set" => remediate_ssh_config(&policy),
+        "audit_policy_set" => remediate_audit_policy(&policy),
+        "gpo_set" => remediate_gpo(&policy),
+        "user_rights_set" => remediate_user_rights(&policy),
         _ => Ok(RemediateResult {
             policy_id,
             success: false,
@@ -346,47 +511,213 @@ fn get_system_info() -> Result<String, String> {
 
 // Rollback a single policy to its previous state
 #[tauri::command]
-fn rollback_policy(policy_id: String) -> Result<RollbackResult, String> {
+fn rollback_policy(app_handle: tauri::AppHandle, policy_id: String) -> Result<RollbackResult, String> {
     // Enforce admin privileges before rollback
     elev_checks::ensure_admin()
         .map_err(|e| format!("Admin privilege required for rollback: {}", e))?;
 
     log::info!("[ROLLBACK] Attempting rollback for policy: {}", policy_id);
     
-    // Load all policies to find the one being rolled back
-    let policies_yaml = match std::fs::read_to_string("../../nogap_core/policies.yaml") {
-        Ok(content) => content,
-        Err(e) => return Err(format!("Failed to load policies: {}", e)),
-    };
+    // Get database path
+    let db_path = nogap_core::snapshot::get_snapshot_db_path();
+    let db_path_str = db_path.to_str()
+        .ok_or_else(|| "Failed to convert DB path to string".to_string())?;
     
-    let policies: Vec<FullPolicy> = match serde_yaml::from_str(&policies_yaml) {
-        Ok(p) => p,
-        Err(e) => return Err(format!("Failed to parse policies: {}", e)),
-    };
+    // Load policy to determine its type
+    let policy = find_policy(&app_handle, &policy_id)?;
     
-    // Convert FullPolicy to nogap_core Policy
-    let policy = policies.iter()
-        .find(|p| p.id == policy_id)
-        .ok_or_else(|| format!("Policy {} not found", policy_id))?;
+    // Perform rollback based on check_type
+    #[cfg(target_os = "windows")]
+    {
+        match policy.check_type.as_str() {
+            "registry" | "registry_multi" => {
+                // Check if rollback is available for registry
+                let has_rollback = nogap_core::remediation_tracker::has_rollback_available_by_path(
+                    db_path_str,
+                    &policy_id,
+                ).map_err(|e| format!("Failed to check rollback availability: {}", e))?;
+                
+                if !has_rollback {
+                    return Ok(RollbackResult {
+                        policy_id,
+                        success: false,
+                        message: "No remediation snapshot found for this policy".to_string(),
+                    });
+                }
+                
+                match windows_registry::rollback_registry_value(&policy_id, db_path_str) {
+                    Ok(()) => Ok(RollbackResult {
+                        policy_id,
+                        success: true,
+                        message: "Successfully rolled back registry value to previous state".to_string(),
+                    }),
+                    Err(e) => Ok(RollbackResult {
+                        policy_id,
+                        success: false,
+                        message: format!("Rollback failed: {}", e),
+                    }),
+                }
+            }
+            "gpo" => {
+                // Check if rollback is available for GPO
+                let has_rollback = nogap_core::remediation_tracker::has_rollback_available_by_path(
+                    db_path_str,
+                    &policy_id,
+                ).map_err(|e| format!("Failed to check rollback availability: {}", e))?;
+                
+                if !has_rollback {
+                    return Ok(RollbackResult {
+                        policy_id,
+                        success: false,
+                        message: "No remediation snapshot found for this policy".to_string(),
+                    });
+                }
+                
+                match windows_gpo::rollback_gpo_value(&policy_id, db_path_str) {
+                    Ok(()) => Ok(RollbackResult {
+                        policy_id,
+                        success: true,
+                        message: "Successfully rolled back GPO value to previous state".to_string(),
+                    }),
+                    Err(e) => Ok(RollbackResult {
+                        policy_id,
+                        success: false,
+                        message: format!("GPO rollback failed: {}", e),
+                    }),
+                }
+            }
+            "service" | "service_status" => {
+                // Check if service rollback is available
+                let has_rollback = nogap_core::remediation_tracker::has_service_rollback_available_by_path(
+                    db_path_str,
+                    &policy_id,
+                ).map_err(|e| format!("Failed to check service rollback availability: {}", e))?;
+                
+                if !has_rollback {
+                    return Ok(RollbackResult {
+                        policy_id,
+                        success: false,
+                        message: "No service snapshot found for this policy".to_string(),
+                    });
+                }
+                
+                // Load service snapshot
+                let snapshot = nogap_core::remediation_tracker::load_service_snapshot_by_path(
+                    db_path_str,
+                    &policy_id,
+                ).map_err(|e| format!("Failed to load service snapshot: {}", e))?
+                 .ok_or_else(|| "Service snapshot not found".to_string())?;
+                
+                log::info!(
+                    "[ROLLBACK] Restoring service {} to Status={:?}, StartType={:?}",
+                    snapshot.service_name,
+                    snapshot.previous_status,
+                    snapshot.previous_start_type
+                );
+                
+                // Restore service state
+                match windows_service::restore_service_state(
+                    &snapshot.service_name,
+                    snapshot.previous_status.as_deref(),
+                    snapshot.previous_start_type.as_deref(),
+                ) {
+                    Ok(()) => {
+                        // Delete snapshot after successful rollback
+                        let _ = nogap_core::remediation_tracker::delete_service_snapshot_by_path(
+                            db_path_str,
+                            &policy_id,
+                        );
+                        
+                        Ok(RollbackResult {
+                            policy_id,
+                            success: true,
+                            message: format!(
+                                "Successfully rolled back service {} (Status={}, StartType={})",
+                                snapshot.service_name,
+                                snapshot.previous_status.as_deref().unwrap_or("Unknown"),
+                                snapshot.previous_start_type.as_deref().unwrap_or("Unknown")
+                            ),
+                        })
+                    }
+                    Err(e) => Ok(RollbackResult {
+                        policy_id,
+                        success: false,
+                        message: format!("Service rollback failed: {}", e),
+                    }),
+                }
+            }
+            "user_rights" => {
+                // Check if user rights rollback is available
+                let has_rollback = nogap_core::remediation_tracker::has_user_rights_rollback_available_by_path(
+                    db_path_str,
+                    &policy_id,
+                ).map_err(|e| format!("Failed to check user rights rollback availability: {}", e))?;
+                
+                if !has_rollback {
+                    return Ok(RollbackResult {
+                        policy_id,
+                        success: false,
+                        message: "No user rights snapshot found for this policy".to_string(),
+                    });
+                }
+                
+                // Load user rights snapshot
+                let snapshot = nogap_core::remediation_tracker::load_user_rights_snapshot_by_path(
+                    db_path_str,
+                    &policy_id,
+                ).map_err(|e| format!("Failed to load user rights snapshot: {}", e))?
+                 .ok_or_else(|| "User rights snapshot not found".to_string())?;
+                
+                log::info!(
+                    "[ROLLBACK] Restoring user right {} to: {:?}",
+                    snapshot.privilege_name,
+                    snapshot.previous_sids
+                );
+                
+                // Restore user rights
+                match windows_user_rights::rollback_user_rights(
+                    &snapshot.privilege_name,
+                    snapshot.previous_sids.as_deref(),
+                ) {
+                    Ok(()) => {
+                        // Delete snapshot after successful rollback
+                        let _ = nogap_core::remediation_tracker::delete_user_rights_snapshot_by_path(
+                            db_path_str,
+                            &policy_id,
+                        );
+                        
+                        Ok(RollbackResult {
+                            policy_id,
+                            success: true,
+                            message: format!(
+                                "Successfully rolled back user right {} to previous state",
+                                snapshot.privilege_name
+                            ),
+                        })
+                    }
+                    Err(e) => Ok(RollbackResult {
+                        policy_id,
+                        success: false,
+                        message: format!("User rights rollback failed: {}", e),
+                    }),
+                }
+            }
+            _ => Ok(RollbackResult {
+                policy_id,
+                success: false,
+                message: format!("Rollback not yet implemented for check_type: {}", policy.check_type),
+            }),
+        }
+    }
     
-    let core_policy = convert_to_core_policy(policy);
-    
-    // Perform rollback using engine
-    let state_provider = nogap_core::engine::DefaultPolicyStateProvider;
-    let result = nogap_core::engine::rollback(&policy_id, &[core_policy], &state_provider)
-        .map_err(|e| format!("Rollback failed: {}", e))?;
-    
-    log::info!(
-        "[ROLLBACK] Policy {} rollback result: success={}",
-        policy_id,
-        result.success
-    );
-    
-    Ok(RollbackResult {
-        policy_id: result.policy_id,
-        success: result.success,
-        message: result.message,
-    })
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(RollbackResult {
+            policy_id,
+            success: false,
+            message: "Rollback only supported on Windows for registry policies".to_string(),
+        })
+    }
 }
 
 // Rollback all policies that have rollback snapshots
@@ -398,10 +729,14 @@ fn rollback_all() -> Result<Vec<RollbackResult>, String> {
 
     log::info!("[ROLLBACK] Attempting rollback for all policies");
     
-    // Load all policies
-    let policies_yaml = match std::fs::read_to_string("../../nogap_core/policies.yaml") {
+    // Load all policies using centralized path resolution
+    let policies_path = nogap_core::policy_parser::resolve_policy_path();
+    let policies_yaml = match std::fs::read_to_string(&policies_path) {
         Ok(content) => content,
-        Err(e) => return Err(format!("Failed to load policies: {}", e)),
+        Err(e) => {
+            log::error!("[ROLLBACK] Failed to load policies from {:?}: {}", policies_path, e);
+            return Err(format!("Failed to load policies from {:?}: {}", policies_path, e));
+        }
     };
     
     let policies: Vec<FullPolicy> = match serde_yaml::from_str(&policies_yaml) {
@@ -512,20 +847,24 @@ fn audit_local_policy(policy: &FullPolicy) -> Result<AuditResult, String> {
                 };
 
                 // Parse expected_state and perform comparison
-                if let Some(obj) = policy.expected_state.as_mapping() {
-                    // Handle operator-based comparison: { operator: "gte", value: 14 }
-                    if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value"))
-                    {
-                        let op_str = op.as_str().unwrap_or("eq");
-                        helpers::compare_with_operator(&actual_yaml, expected_val, op_str)
-                            .unwrap_or(false)
+                if let Some(expected) = &policy.expected_state {
+                    if let Some(obj) = expected.as_mapping() {
+                        // Handle operator-based comparison: { operator: "gte", value: 14 }
+                        if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value"))
+                        {
+                            let op_str = op.as_str().unwrap_or("eq");
+                            helpers::compare_with_operator(&actual_yaml, expected_val, op_str)
+                                .unwrap_or(false)
+                        } else {
+                            false
+                        }
                     } else {
-                        false
+                        // Simple value comparison
+                        helpers::compare_with_operator(&actual_yaml, expected, "eq")
+                            .unwrap_or(false)
                     }
                 } else {
-                    // Simple value comparison
-                    helpers::compare_with_operator(&actual_yaml, &policy.expected_state, "eq")
-                        .unwrap_or(false)
+                    false // No expected_state defined
                 }
             } else {
                 false // Policy not found in configuration
@@ -539,70 +878,97 @@ fn audit_local_policy(policy: &FullPolicy) -> Result<AuditResult, String> {
                 policy.id,
                 compliant
             );
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
+            Ok(AuditResult::new(
+                policy.id.clone(),
                 compliant,
-                message: if compliant {
+                if compliant {
                     format!("Local policy {} is correctly set", policy_name)
                 } else {
                     format!("Local policy {} does not meet expected state", policy_name)
                 },
-            })
+            ))
         }
         Err(e) => {
             log::error!("[policy:{}] Audit error: {}", policy.id, e);
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
-                compliant: false,
-                message: format!("Failed to audit local policy: {}", e),
-            })
+            Ok(AuditResult::error(
+                policy.id.clone(),
+                format!("Failed to audit local policy: {}", e),
+            ))
         }
     }
 }
 
 #[cfg(not(target_os = "windows"))]
 fn audit_local_policy(policy: &FullPolicy) -> Result<AuditResult, String> {
-    Ok(AuditResult {
-        policy_id: policy.id.clone(),
-        compliant: false,
-        message: "Local policy checks only supported on Windows".to_string(),
-    })
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "Local policy checks only supported on Windows",
+    ))
 }
 
 #[cfg(target_os = "windows")]
 fn audit_registry_key(policy: &FullPolicy) -> Result<AuditResult, String> {
     log::info!(
-        "[policy:{}] Audit start: check_type=registry_key",
+        "[policy:{}] Audit start: check_type=registry",
         policy.id
     );
 
-    let target_path = policy
-        .target_path
+    // NEW SCHEMA: Use nested registry configuration
+    let registry_config = policy
+        .registry
         .as_ref()
-        .ok_or_else(|| format!("No target_path for policy {}", policy.id))?;
+        .ok_or_else(|| {
+            let err = format!("Policy {} has check_type='registry' but missing 'registry' configuration object", policy.id);
+            log::error!("[policy:{}] Schema validation failed: {}", policy.id, err);
+            err
+        })?;
 
-    let value_name = policy
+    // SEMANTIC VALIDATION: check_type="registry" REQUIRES value_name
+    let value_name = registry_config
         .value_name
         .as_ref()
-        .ok_or_else(|| format!("No value_name for policy {}", policy.id))?;
+        .ok_or_else(|| {
+            let err = format!(
+                "Policy {} has check_type='registry' but registry.value_name is missing. Use check_type='registry_multi' for multiple values.",
+                policy.id
+            );
+            log::error!("[policy:{}] Schema validation failed: {}", policy.id, err);
+            err
+        })?;
+
+    let target_path = &registry_config.path;
+
+    log::info!(
+        "[policy:{}] Registry audit: path={}, value_name={}",
+        policy.id,
+        target_path,
+        value_name
+    );
 
     use windows_registry::RegistryAuditResult;
-    match windows_registry::audit_registry_value(target_path, value_name, &policy.expected_state) {
+    let expected_state = policy.expected_state.clone().unwrap_or(YamlValue::Null);
+    match windows_registry::audit_registry_value(target_path, value_name, &expected_state) {
         RegistryAuditResult::Compliant(compliant) => {
             log::info!(
                 "[policy:{}] Audit result: compliant={}",
                 policy.id,
                 compliant
             );
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
+            
+            // Get database path for rollback check
+            let db_path = nogap_core::snapshot::get_snapshot_db_path();
+            let db_path_str = db_path.to_str().unwrap_or("snapshots.db");
+            
+            Ok(AuditResult::new(
+                policy.id.clone(),
                 compliant,
-                message: if compliant {
+                if compliant {
                     format!("Registry value {} is correctly set", value_name)
                 } else {
                     format!("Registry value {} does not meet expected state", value_name)
                 },
-            })
+            ).with_rollback_check(db_path_str))
         }
         RegistryAuditResult::KeyNotFound => {
             // Key doesn't exist - check if this policy treats missing as compliant
@@ -621,24 +987,24 @@ fn audit_registry_key(policy: &FullPolicy) -> Result<AuditResult, String> {
                     policy.id,
                     msg
                 );
-                Ok(AuditResult {
-                    policy_id: policy.id.clone(),
-                    compliant: true,
-                    message: msg,
-                })
+                Ok(AuditResult::new(
+                    policy.id.clone(),
+                    true,
+                    msg,
+                ))
             } else {
                 log::warn!(
                     "[policy:{}] Key not found, missing_is_compliant=false",
                     policy.id
                 );
-                Ok(AuditResult {
-                    policy_id: policy.id.clone(),
-                    compliant: false,
-                    message: format!(
+                Ok(AuditResult::new(
+                    policy.id.clone(),
+                    false,
+                    format!(
                         "Registry key {} does not exist; policy requires explicit configuration",
                         target_path
                     ),
-                })
+                ))
             }
         }
         RegistryAuditResult::ValueNotFound => {
@@ -658,44 +1024,43 @@ fn audit_registry_key(policy: &FullPolicy) -> Result<AuditResult, String> {
                     policy.id,
                     msg
                 );
-                Ok(AuditResult {
-                    policy_id: policy.id.clone(),
-                    compliant: true,
-                    message: msg,
-                })
+                Ok(AuditResult::new(
+                    policy.id.clone(),
+                    true,
+                    msg,
+                ))
             } else {
                 log::warn!(
                     "[policy:{}] Value not found, missing_is_compliant=false",
                     policy.id
                 );
-                Ok(AuditResult {
-                    policy_id: policy.id.clone(),
-                    compliant: false,
-                    message: format!(
+                Ok(AuditResult::new(
+                    policy.id.clone(),
+                    false,
+                    format!(
                         "Registry value {} does not exist in {}; policy requires explicit configuration",
                         value_name, target_path
                     ),
-                })
+                ))
             }
         }
         RegistryAuditResult::Error(e) => {
             log::error!("[policy:{}] Audit error: {}", policy.id, e);
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
-                compliant: false,
-                message: format!("Failed to audit registry: {}", e),
-            })
+            Ok(AuditResult::error(
+                policy.id.clone(),
+                format!("Failed to audit registry: {}", e),
+            ))
         }
     }
 }
 
 #[cfg(not(target_os = "windows"))]
 fn audit_registry_key(policy: &FullPolicy) -> Result<AuditResult, String> {
-    Ok(AuditResult {
-        policy_id: policy.id.clone(),
-        compliant: false,
-        message: "Registry checks only supported on Windows".to_string(),
-    })
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "Registry checks only supported on Windows",
+    ))
 }
 
 #[cfg(target_os = "windows")]
@@ -709,73 +1074,96 @@ fn audit_service_status(policy: &FullPolicy) -> Result<AuditResult, String> {
         .service_name
         .as_ref()
         .ok_or_else(|| format!("No service_name for policy {}", policy.id))?;
+
     // Validate identifier to avoid shell injection or unsafe names
     if !utils::validate_identifier(service_name) {
-        return Ok(AuditResult {
-            policy_id: policy.id.clone(),
-            compliant: false,
-            message: format!("Invalid service name: {}", service_name),
-        });
+        return Ok(AuditResult::new(
+            policy.id.clone(),
+            false,
+            format!("Invalid service name: {}", service_name),
+        ));
     }
-    // Use sc query to check service status
-    let output = match utils::run_command_safe("sc", &["query", service_name.as_str()]) {
-        Ok(o) => o,
+
+    // Use PowerShell Get-Service for proper Status and StartType detection
+    let service_state = match windows_service::get_service_state(service_name) {
+        Ok(state) => state,
         Err(e) => {
-            return Ok(AuditResult {
-                policy_id: policy.id.clone(),
-                compliant: false,
-                message: format!("Failed to query service {}: {}", service_name, e),
-            })
+            return Ok(AuditResult::error(
+                policy.id.clone(),
+                format!("Failed to query service {}: {}", service_name, e),
+            ))
         }
     };
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    // Missing service is COMPLIANT (can't be a risk if it doesn't exist)
+    if !service_state.exists {
+        log::info!(
+            "[policy:{}] Audit result: compliant=true (service {} not found)",
+            policy.id,
+            service_name
+        );
+        return Ok(AuditResult::new(
+            policy.id.clone(),
+            true,
+            format!("Service {} does not exist (compliant by absence)", service_name),
+        ));
+    }
 
-    // Determine actual status
-    let actual_status = if stdout.contains("STOPPED") || !output.status.success() {
-        "stopped_disabled"
-    } else if stdout.contains("RUNNING") {
-        "running"
-    } else {
-        "unknown"
-    };
-
-    // Parse expected_state and perform comparison
-    let compliant = if let Some(obj) = policy.expected_state.as_mapping() {
-        // Handle operator-based comparison: { operator: "eq", value: "stopped_disabled" }
-        if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value")) {
-            let op_str = op.as_str().unwrap_or("eq");
-            let actual_yaml = YamlValue::String(actual_status.to_string());
-            helpers::compare_with_operator(&actual_yaml, expected_val, op_str).unwrap_or(false)
+    // Determine expected state string
+    let expected_str = if let Some(expected) = &policy.expected_state {
+        if let Some(obj) = expected.as_mapping() {
+            if let Some(expected_val) = obj.get("value") {
+                expected_val.as_str().unwrap_or("stopped_disabled").to_string()
+            } else {
+                "stopped_disabled".to_string()
+            }
         } else {
-            false
+            expected.as_str().unwrap_or("stopped_disabled").to_string()
         }
     } else {
-        // Simple string comparison
-        let expected_str = policy.expected_state.as_str().unwrap_or("");
-        let actual_yaml = YamlValue::String(actual_status.to_string());
-        let expected_yaml = YamlValue::String(expected_str.to_string());
-        helpers::compare_with_operator(&actual_yaml, &expected_yaml, "eq").unwrap_or(false)
+        "stopped_disabled".to_string()
     };
+
+    // Check compliance using windows_service module
+    let compliant = windows_service::is_service_compliant(&service_state, &expected_str);
+
+    // Build actual state description
+    let actual_desc = format!(
+        "Status={}, StartType={}",
+        service_state.status.as_deref().unwrap_or("Unknown"),
+        service_state.start_type.as_deref().unwrap_or("Unknown")
+    );
 
     log::info!(
-        "[policy:{}] Audit result: compliant={}, service_status={}",
+        "[policy:{}] Audit result: compliant={}, service_state={}",
         policy.id,
         compliant,
-        actual_status
+        actual_desc
     );
-    Ok(AuditResult {
-        policy_id: policy.id.clone(),
+
+    // Check if rollback is available for this policy
+    let db_path = nogap_core::snapshot::get_snapshot_db_path();
+    let db_path_str = db_path.to_str().unwrap_or_default();
+    let rollback_available = nogap_core::remediation_tracker::has_service_rollback_available_by_path(
+        db_path_str,
+        &policy.id,
+    ).unwrap_or(false);
+
+    let mut result = AuditResult::new(
+        policy.id.clone(),
         compliant,
-        message: if compliant {
-            format!("Service {} is in expected state", service_name)
+        if compliant {
+            format!("Service {} is in expected state ({})", service_name, actual_desc)
         } else {
             format!(
-                "Service {} is NOT in expected state (current: {})",
-                service_name, actual_status
+                "Service {} is NOT in expected state (current: {}, expected: {})",
+                service_name, actual_desc, expected_str
             )
         },
-    })
+    );
+    result.rollback_available = rollback_available;
+
+    Ok(result)
 }
 
 #[cfg(target_os = "linux")]
@@ -794,22 +1182,21 @@ fn audit_service_status(policy: &FullPolicy) -> Result<AuditResult, String> {
 
     // Validate identifier
     if !utils::validate_identifier(service_name) {
-        return Ok(AuditResult {
-            policy_id: policy.id.clone(),
-            compliant: false,
-            message: format!("Invalid service name: {}", service_name),
-        });
+        return Ok(AuditResult::new(
+            policy.id.clone(),
+            false,
+            format!("Invalid service name: {}", service_name),
+        ));
     }
 
     // Use systemctl to check service status
     let output = match utils::run_command_safe("systemctl", &["is-active", service_name.as_str()]) {
         Ok(o) => o,
         Err(e) => {
-            return Ok(AuditResult {
-                policy_id: policy.id.clone(),
-                compliant: false,
-                message: format!("Failed to query service {}: {}", service_name, e),
-            })
+            return Ok(AuditResult::error(
+                policy.id.clone(),
+                format!("Failed to query service {}: {}", service_name, e),
+            ))
         }
     };
 
@@ -825,21 +1212,25 @@ fn audit_service_status(policy: &FullPolicy) -> Result<AuditResult, String> {
     };
 
     // Parse expected_state and perform comparison
-    let compliant = if let Some(obj) = policy.expected_state.as_mapping() {
-        // Handle operator-based comparison: { operator: "eq", value: "stopped_disabled" }
-        if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value")) {
-            let op_str = op.as_str().unwrap_or("eq");
-            let actual_yaml = YamlValue::String(actual_status.to_string());
-            helpers::compare_with_operator(&actual_yaml, expected_val, op_str).unwrap_or(false)
+    let compliant = if let Some(expected) = &policy.expected_state {
+        if let Some(obj) = expected.as_mapping() {
+            // Handle operator-based comparison: { operator: "eq", value: "stopped_disabled" }
+            if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value")) {
+                let op_str = op.as_str().unwrap_or("eq");
+                let actual_yaml = YamlValue::String(actual_status.to_string());
+                helpers::compare_with_operator(&actual_yaml, expected_val, op_str).unwrap_or(false)
+            } else {
+                false
+            }
         } else {
-            false
+            // Simple string comparison
+            let expected_str = expected.as_str().unwrap_or("");
+            let actual_yaml = YamlValue::String(actual_status.to_string());
+            let expected_yaml = YamlValue::String(expected_str.to_string());
+            helpers::compare_with_operator(&actual_yaml, &expected_yaml, "eq").unwrap_or(false)
         }
     } else {
-        // Simple string comparison
-        let expected_str = policy.expected_state.as_str().unwrap_or("");
-        let actual_yaml = YamlValue::String(actual_status.to_string());
-        let expected_yaml = YamlValue::String(expected_str.to_string());
-        helpers::compare_with_operator(&actual_yaml, &expected_yaml, "eq").unwrap_or(false)
+        false // No expected_state
     };
 
     log::info!(
@@ -848,10 +1239,10 @@ fn audit_service_status(policy: &FullPolicy) -> Result<AuditResult, String> {
         compliant,
         actual_status
     );
-    Ok(AuditResult {
-        policy_id: policy.id.clone(),
+    Ok(AuditResult::new(
+        policy.id.clone(),
         compliant,
-        message: if compliant {
+        if compliant {
             format!("Service {} is in expected state", service_name)
         } else {
             format!(
@@ -859,16 +1250,16 @@ fn audit_service_status(policy: &FullPolicy) -> Result<AuditResult, String> {
                 service_name, stdout
             )
         },
-    })
+    ))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn audit_service_status(policy: &FullPolicy) -> Result<AuditResult, String> {
-    Ok(AuditResult {
-        policy_id: policy.id.clone(),
-        compliant: false,
-        message: "Service checks not supported on this platform".to_string(),
-    })
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "Service checks not supported on this platform",
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -896,27 +1287,31 @@ fn audit_file_permission(policy: &FullPolicy) -> Result<AuditResult, String> {
             let actual_yaml = YamlValue::Number(serde_yaml::Number::from(actual_mode));
 
             // Parse expected_state and perform comparison
-            let compliant = if let Some(obj) = policy.expected_state.as_mapping() {
-                // Handle operator-based comparison: { operator: "eq", value: 0o644 }
-                if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value")) {
-                    let op_str = op.as_str().unwrap_or("eq");
-                    helpers::compare_with_operator(&actual_yaml, expected_val, op_str)
-                        .unwrap_or(false)
+            let compliant = if let Some(expected) = &policy.expected_state {
+                if let Some(obj) = expected.as_mapping() {
+                    // Handle operator-based comparison: { operator: "eq", value: 0o644 }
+                    if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value")) {
+                        let op_str = op.as_str().unwrap_or("eq");
+                        helpers::compare_with_operator(&actual_yaml, expected_val, op_str)
+                            .unwrap_or(false)
+                    } else {
+                        false
+                    }
                 } else {
-                    false
+                    // Simple value comparison - handle string or number
+                    let expected_mode = if let Some(mode_str) = expected.as_str() {
+                        u32::from_str_radix(mode_str.trim_start_matches("0o"), 8).unwrap_or(0)
+                    } else if let Some(mode_int) = expected.as_i64() {
+                        mode_int as u32
+                    } else {
+                        0
+                    };
+                    let expected_yaml =
+                        YamlValue::Number(serde_yaml::Number::from(expected_mode & 0o777));
+                    helpers::compare_with_operator(&actual_yaml, &expected_yaml, "eq").unwrap_or(false)
                 }
             } else {
-                // Simple value comparison - handle string or number
-                let expected_mode = if let Some(mode_str) = policy.expected_state.as_str() {
-                    u32::from_str_radix(mode_str.trim_start_matches("0o"), 8).unwrap_or(0)
-                } else if let Some(mode_int) = policy.expected_state.as_i64() {
-                    mode_int as u32
-                } else {
-                    0
-                };
-                let expected_yaml =
-                    YamlValue::Number(serde_yaml::Number::from(expected_mode & 0o777));
-                helpers::compare_with_operator(&actual_yaml, &expected_yaml, "eq").unwrap_or(false)
+                false // No expected_state
             };
 
             log::info!(
@@ -925,10 +1320,10 @@ fn audit_file_permission(policy: &FullPolicy) -> Result<AuditResult, String> {
                 compliant,
                 actual_mode
             );
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
+            Ok(AuditResult::new(
+                policy.id.clone(),
                 compliant,
-                message: if compliant {
+                if compliant {
                     format!("File {} has correct permissions", target_path)
                 } else {
                     format!(
@@ -936,26 +1331,25 @@ fn audit_file_permission(policy: &FullPolicy) -> Result<AuditResult, String> {
                         target_path, actual_mode
                     )
                 },
-            })
+            ))
         }
         Err(e) => {
             log::error!("[policy:{}] Audit error: {}", policy.id, e);
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
-                compliant: false,
-                message: format!("Failed to check file {}: {}", target_path, e),
-            })
+            Ok(AuditResult::error(
+                policy.id.clone(),
+                format!("Failed to check file {}: {}", target_path, e),
+            ))
         }
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 fn audit_file_permission(policy: &FullPolicy) -> Result<AuditResult, String> {
-    Ok(AuditResult {
-        policy_id: policy.id.clone(),
-        compliant: false,
-        message: "File permission checks only supported on Linux".to_string(),
-    })
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "File permission checks only supported on Linux",
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -987,20 +1381,24 @@ fn audit_sysctl(policy: &FullPolicy) -> Result<AuditResult, String> {
                 };
 
                 // Parse expected_state and perform comparison
-                let compliant = if let Some(obj) = policy.expected_state.as_mapping() {
-                    // Handle operator-based comparison: { operator: "gte", value: 1 }
-                    if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value"))
-                    {
-                        let op_str = op.as_str().unwrap_or("eq");
-                        helpers::compare_with_operator(&actual_yaml, expected_val, op_str)
-                            .unwrap_or(false)
+                let compliant = if let Some(expected) = &policy.expected_state {
+                    if let Some(obj) = expected.as_mapping() {
+                        // Handle operator-based comparison: { operator: "gte", value: 1 }
+                        if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value"))
+                        {
+                            let op_str = op.as_str().unwrap_or("eq");
+                            helpers::compare_with_operator(&actual_yaml, expected_val, op_str)
+                                .unwrap_or(false)
+                        } else {
+                            false
+                        }
                     } else {
-                        false
+                        // Simple comparison - convert expected_state to appropriate type
+                        helpers::compare_with_operator(&actual_yaml, expected, "eq")
+                            .unwrap_or(false)
                     }
                 } else {
-                    // Simple comparison - convert expected_state to appropriate type
-                    helpers::compare_with_operator(&actual_yaml, &policy.expected_state, "eq")
-                        .unwrap_or(false)
+                    false // No expected_state
                 };
 
                 log::info!(
@@ -1009,10 +1407,10 @@ fn audit_sysctl(policy: &FullPolicy) -> Result<AuditResult, String> {
                     compliant,
                     current_value
                 );
-                Ok(AuditResult {
-                    policy_id: policy.id.clone(),
+                Ok(AuditResult::new(
+                    policy.id.clone(),
                     compliant,
-                    message: if compliant {
+                    if compliant {
                         format!("sysctl {} is correctly set", policy_name)
                     } else {
                         format!(
@@ -1020,37 +1418,35 @@ fn audit_sysctl(policy: &FullPolicy) -> Result<AuditResult, String> {
                             policy_name, current_value
                         )
                     },
-                })
+                ))
             } else {
                 log::error!(
                     "[policy:{}] Audit error: Failed to parse sysctl output",
                     policy.id
                 );
-                Ok(AuditResult {
-                    policy_id: policy.id.clone(),
-                    compliant: false,
-                    message: format!("Failed to parse sysctl output for {}", policy_name),
-                })
+                Ok(AuditResult::error(
+                    policy.id.clone(),
+                    format!("Failed to parse sysctl output for {}", policy_name),
+                ))
             }
         }
         Err(e) => {
             log::error!("[policy:{}] Audit error: {}", policy.id, e);
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
-                compliant: false,
-                message: format!("Failed to query sysctl {}: {}", policy_name, e),
-            })
+            Ok(AuditResult::error(
+                policy.id.clone(),
+                format!("Failed to query sysctl {}: {}", policy_name, e),
+            ))
         }
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 fn audit_sysctl(policy: &FullPolicy) -> Result<AuditResult, String> {
-    Ok(AuditResult {
-        policy_id: policy.id.clone(),
-        compliant: false,
-        message: "sysctl checks only supported on Linux".to_string(),
-    })
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "sysctl checks only supported on Linux",
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -1092,20 +1488,24 @@ fn audit_ssh_config(policy: &FullPolicy) -> Result<AuditResult, String> {
                 let actual_yaml = YamlValue::String(actual_value.clone());
 
                 // Parse expected_state and perform comparison
-                if let Some(obj) = policy.expected_state.as_mapping() {
-                    // Handle operator-based comparison: { operator: "eq", value: "no" }
-                    if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value"))
-                    {
-                        let op_str = op.as_str().unwrap_or("eq");
-                        helpers::compare_with_operator(&actual_yaml, expected_val, op_str)
-                            .unwrap_or(false)
+                if let Some(expected) = &policy.expected_state {
+                    if let Some(obj) = expected.as_mapping() {
+                        // Handle operator-based comparison: { operator: "eq", value: "no" }
+                        if let (Some(op), Some(expected_val)) = (obj.get("operator"), obj.get("value"))
+                        {
+                            let op_str = op.as_str().unwrap_or("eq");
+                            helpers::compare_with_operator(&actual_yaml, expected_val, op_str)
+                                .unwrap_or(false)
+                        } else {
+                            false
+                        }
                     } else {
-                        false
+                        // Simple string comparison
+                        helpers::compare_with_operator(&actual_yaml, expected, "eq")
+                            .unwrap_or(false)
                     }
                 } else {
-                    // Simple string comparison
-                    helpers::compare_with_operator(&actual_yaml, &policy.expected_state, "eq")
-                        .unwrap_or(false)
+                    false // No expected_state
                 }
             } else {
                 false // Setting not found in config
@@ -1116,34 +1516,295 @@ fn audit_ssh_config(policy: &FullPolicy) -> Result<AuditResult, String> {
                 policy.id,
                 compliant
             );
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
+            Ok(AuditResult::new(
+                policy.id.clone(),
                 compliant,
-                message: if compliant {
+                if compliant {
                     format!("SSH config {} is correctly set", policy_name)
                 } else {
                     format!("SSH config {} is not set to expected value", policy_name)
                 },
-            })
+            ))
         }
         Err(e) => {
             log::error!("[policy:{}] Audit error: {}", policy.id, e);
-            Ok(AuditResult {
-                policy_id: policy.id.clone(),
-                compliant: false,
-                message: format!("Failed to read SSH config: {}", e),
-            })
+            Ok(AuditResult::error(
+                policy.id.clone(),
+                format!("Failed to read SSH config: {}", e),
+            ))
         }
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 fn audit_ssh_config(policy: &FullPolicy) -> Result<AuditResult, String> {
-    Ok(AuditResult {
-        policy_id: policy.id.clone(),
-        compliant: false,
-        message: "SSH config checks only supported on Linux".to_string(),
-    })
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "SSH config checks only supported on Linux",
+    ))
+}
+
+// ============================================================================
+// WINDOWS ADVANCED AUDIT POLICY (auditpol.exe)
+// ============================================================================
+
+/// Audit a Windows Advanced Audit Policy subcategory
+/// Uses auditpol.exe to query current settings and compare against expected_state
+#[cfg(target_os = "windows")]
+fn audit_audit_policy(policy: &FullPolicy) -> Result<AuditResult, String> {
+    use nogap_core::platforms::windows::auditpol::{AuditpolExecutor, RealAuditpolExecutor};
+
+    log::info!(
+        "[policy:{}] Audit start: check_type=audit_policy",
+        policy.id
+    );
+
+    // Validate required field: policy_name (the audit subcategory)
+    let subcategory = policy.policy_name.as_ref().ok_or_else(|| {
+        format!(
+            "Policy {} with check_type 'audit_policy' requires 'policy_name' field",
+            policy.id
+        )
+    })?;
+
+    // Parse expected_state to get expected success/failure settings
+    let (expected_success, expected_failure) = parse_audit_policy_expected_state(policy)?;
+
+    // Query current audit policy state using auditpol.exe
+    let executor = RealAuditpolExecutor;
+    let current_state = match executor.get_audit_policy(subcategory) {
+        Ok(state) => state,
+        Err(e) => {
+            log::error!("[policy:{}] Audit error: {}", policy.id, e);
+            return Ok(AuditResult::error(
+                policy.id.clone(),
+                format!("Failed to query audit policy '{}': {}", subcategory, e),
+            ));
+        }
+    };
+
+    // Compare current state against expected state
+    let success_match = expected_success.map_or(true, |exp| exp == current_state.success);
+    let failure_match = expected_failure.map_or(true, |exp| exp == current_state.failure);
+    let compliant = success_match && failure_match;
+
+    let message = if compliant {
+        format!(
+            "Audit policy '{}' is compliant (Success: {}, Failure: {})",
+            subcategory, current_state.success, current_state.failure
+        )
+    } else {
+        let mut diff_parts = Vec::new();
+        if !success_match {
+            diff_parts.push(format!(
+                "Success: expected={}, actual={}",
+                expected_success.unwrap_or(false),
+                current_state.success
+            ));
+        }
+        if !failure_match {
+            diff_parts.push(format!(
+                "Failure: expected={}, actual={}",
+                expected_failure.unwrap_or(false),
+                current_state.failure
+            ));
+        }
+        format!(
+            "Audit policy '{}' is non-compliant: {}",
+            subcategory,
+            diff_parts.join("; ")
+        )
+    };
+
+    log::info!(
+        "[policy:{}] Audit result: compliant={}",
+        policy.id,
+        compliant
+    );
+
+    Ok(AuditResult::new(policy.id.clone(), compliant, message))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn audit_audit_policy(policy: &FullPolicy) -> Result<AuditResult, String> {
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "Windows audit policy checks only supported on Windows",
+    ))
+}
+
+// ============================================================================
+// GPO (GROUP POLICY OBJECT) AUDIT FUNCTIONS
+// ============================================================================
+
+/// Audit a GPO policy by checking its underlying registry representation
+/// Does NOT write anything - read-only operation
+#[cfg(target_os = "windows")]
+fn audit_gpo(policy: &FullPolicy) -> Result<AuditResult, String> {
+    log::info!(
+        "[policy:{}] Audit start: check_type=gpo",
+        policy.id
+    );
+
+    let gpo_config = policy.gpo.as_ref()
+        .ok_or_else(|| format!("Policy {} has check_type=gpo but no gpo configuration block", policy.id))?;
+
+    // Extract expected value from expected_state
+    let expected_value = if let Some(expected) = &policy.expected_state {
+        match expected {
+            serde_yaml::Value::Mapping(map) => {
+                map.get(&serde_yaml::Value::String("value".to_string()))
+                    .cloned()
+                    .unwrap_or(expected.clone())
+            }
+            _ => expected.clone(),
+        }
+    } else {
+        YamlValue::Null
+    };
+
+    // Perform the audit using the GPO module
+    let result = windows_gpo::audit_gpo_value(
+        &gpo_config.path,
+        &gpo_config.value_name,
+        &expected_value,
+    );
+
+    let (compliant, message) = match result {
+        windows_gpo::GpoAuditResult::Compliant(true) => {
+            (true, format!("GPO policy '{}' is compliant", policy.id))
+        }
+        windows_gpo::GpoAuditResult::Compliant(false) => {
+            (false, format!("GPO policy '{}' is not compliant: value does not match expected", policy.id))
+        }
+        windows_gpo::GpoAuditResult::KeyNotFound => {
+            if policy.missing_is_compliant {
+                (true, policy.missing_compliant_message.clone()
+                    .unwrap_or_else(|| format!("GPO registry key not configured (secure default)")))
+            } else {
+                (false, format!("GPO policy '{}': underlying registry key does not exist", policy.id))
+            }
+        }
+        windows_gpo::GpoAuditResult::ValueNotFound => {
+            if policy.missing_is_compliant {
+                (true, policy.missing_compliant_message.clone()
+                    .unwrap_or_else(|| format!("GPO registry value not configured (secure default)")))
+            } else {
+                (false, format!("GPO policy '{}': registry key exists but value '{}' not found", 
+                    policy.id, gpo_config.value_name))
+            }
+        }
+        windows_gpo::GpoAuditResult::UnmappedPath(msg) => {
+            (false, format!("GPO policy '{}': {}", policy.id, msg))
+        }
+        windows_gpo::GpoAuditResult::Error(e) => {
+            (false, format!("GPO policy '{}' audit error: {}", policy.id, e))
+        }
+    };
+
+    log::info!(
+        "[policy:{}] Audit result: compliant={}",
+        policy.id,
+        compliant
+    );
+
+    Ok(AuditResult::new(policy.id.clone(), compliant, message))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn audit_gpo(policy: &FullPolicy) -> Result<AuditResult, String> {
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "GPO checks only supported on Windows",
+    ))
+}
+
+// ============================================================================
+// USER RIGHTS AUDIT/REMEDIATION
+// ============================================================================
+
+#[cfg(target_os = "windows")]
+fn audit_user_rights(policy: &FullPolicy) -> Result<AuditResult, String> {
+    log::info!(
+        "[policy:{}] Audit start: check_type=user_rights",
+        policy.id
+    );
+
+    let config = policy.user_rights.as_ref().ok_or_else(|| {
+        format!("Policy {} requires 'user_rights' configuration block", policy.id)
+    })?;
+
+    let mode = windows_user_rights::UserRightsMode::from_str(&config.mode);
+
+    match windows_user_rights::audit_user_rights(&config.privilege, &config.principals, mode) {
+        Ok(result) => {
+            // Check if rollback is available
+            let db_path = nogap_core::snapshot::get_snapshot_db_path();
+            let db_path_str = db_path.to_str().unwrap_or_default();
+            let rollback_available = nogap_core::remediation_tracker::has_user_rights_rollback_available_by_path(
+                db_path_str,
+                &policy.id,
+            ).unwrap_or(false);
+
+            let mut audit_result = AuditResult::new(
+                policy.id.clone(),
+                result.compliant,
+                result.message,
+            );
+            audit_result.rollback_available = rollback_available;
+
+            // Add domain warning to message if applicable
+            if let Some(warning) = result.domain_warning {
+                audit_result.message = format!("{} | {}", audit_result.message, warning);
+            }
+
+            log::info!(
+                "[policy:{}] Audit result: compliant={}, domain_joined={}",
+                policy.id,
+                result.compliant,
+                result.is_domain_joined
+            );
+
+            Ok(audit_result)
+        }
+        Err(e) => Ok(AuditResult::error(
+            policy.id.clone(),
+            format!("User rights audit failed: {}", e),
+        )),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn audit_user_rights(policy: &FullPolicy) -> Result<AuditResult, String> {
+    Ok(AuditResult::new(
+        policy.id.clone(),
+        false,
+        "User rights checks only supported on Windows",
+    ))
+}
+
+/// Parse expected_state for audit_policy check
+/// Returns (Option<success>, Option<failure>)
+fn parse_audit_policy_expected_state(policy: &FullPolicy) -> Result<(Option<bool>, Option<bool>), String> {
+    // expected_state is a serde_yaml::Value - extract success and failure fields
+    let expected = policy.expected_state.as_ref().ok_or_else(|| {
+        format!("Policy {} requires expected_state for audit_policy check", policy.id)
+    })?;
+    
+    let success = expected.get("success").and_then(|v: &serde_yaml::Value| v.as_bool());
+    let failure = expected.get("failure").and_then(|v: &serde_yaml::Value| v.as_bool());
+
+    if success.is_none() && failure.is_none() {
+        return Err(format!(
+            "Policy {} expected_state must contain 'success' and/or 'failure' boolean fields",
+            policy.id
+        ));
+    }
+
+    Ok((success, failure))
 }
 
 // ============================================================================
@@ -1303,27 +1964,59 @@ fn remediate_registry_set(policy: &FullPolicy) -> Result<RemediateResult, String
         });
     }
 
-    let target_path = policy
-        .target_path
+    // NEW SCHEMA: Use nested registry configuration
+    let registry_config = policy
+        .registry
         .as_ref()
-        .ok_or_else(|| format!("No target_path for policy {}", policy.id))?;
+        .ok_or_else(|| {
+            let err = format!("Policy {} has remediate_type='registry_set' but missing 'registry' configuration object", policy.id);
+            log::error!("[policy:{}] Schema validation failed: {}", policy.id, err);
+            err
+        })?;
 
-    let value_name = policy
+    // SEMANTIC VALIDATION: remediate_type="registry_set" REQUIRES value_name
+    let value_name = registry_config
         .value_name
         .as_ref()
-        .ok_or_else(|| format!("No value_name for policy {}", policy.id))?;
+        .ok_or_else(|| {
+            let err = format!(
+                "Policy {} has remediate_type='registry_set' but registry.value_name is missing. Use remediate_type='registry_set_multiple' for multiple values.",
+                policy.id
+            );
+            log::error!("[policy:{}] Schema validation failed: {}", policy.id, err);
+            err
+        })?;
+
+    let target_path = &registry_config.path;
+    let value_type = &registry_config.value_type;
 
     let set_value = policy
         .set_value
         .as_ref()
         .ok_or_else(|| format!("No set_value for policy {}", policy.id))?;
 
-    let set_type = policy
-        .set_type
-        .as_ref()
-        .ok_or_else(|| format!("No set_type for policy {}", policy.id))?;
+    log::info!(
+        "[policy:{}] Registry remediate: path={}, value_name={}, value_type={}",
+        policy.id,
+        target_path,
+        value_name,
+        value_type
+    );
 
-    match windows_registry::remediate_registry_value(target_path, value_name, set_value, set_type) {
+    // Get database path for remediation tracking
+    let db_path = nogap_core::snapshot::get_snapshot_db_path();
+    let db_path_str = db_path.to_str().ok_or_else(|| {
+        format!("Failed to convert DB path to string")
+    })?;
+
+    match windows_registry::remediate_registry_value(
+        &policy.id,
+        target_path,
+        value_name,
+        set_value,
+        value_type,
+        db_path_str,
+    ) {
         Ok(()) => {
             log::info!(
                 "[policy:{}] Remediate success: set registry value {}",
@@ -1394,63 +2087,91 @@ fn remediate_service_disable(policy: &FullPolicy) -> Result<RemediateResult, Str
         });
     }
 
-    // Stop the service
-    let stop_output = match utils::run_command_safe("sc", &["stop", service_name.as_str()]) {
-        Ok(o) => o,
+    // STEP 1: Get current service state for snapshot (before modification)
+    let current_state = match windows_service::get_service_state(service_name) {
+        Ok(state) => state,
         Err(e) => {
             return Ok(RemediateResult {
                 policy_id: policy.id.clone(),
                 success: false,
-                message: format!("Failed to stop service {}: {}", service_name, e),
+                message: format!("Failed to get current service state: {}", e),
                 reboot_required: false,
             })
         }
     };
 
-    // Disable the service
-    let disable_output = match utils::run_command_safe(
-        "sc",
-        &["config", service_name.as_str(), "start=", "disabled"],
-    ) {
-        Ok(o) => o,
-        Err(e) => {
-            return Ok(RemediateResult {
-                policy_id: policy.id.clone(),
-                success: false,
-                message: format!("Failed to disable service {}: {}", service_name, e),
-                reboot_required: false,
-            })
-        }
-    };
-
-    if stop_output.status.success() && disable_output.status.success() {
+    // If service doesn't exist, nothing to remediate
+    if !current_state.exists {
         log::info!(
-            "[policy:{}] Remediate success: service {} stopped and disabled",
+            "[policy:{}] Service {} does not exist, nothing to remediate",
             policy.id,
             service_name
         );
-        Ok(RemediateResult {
+        return Ok(RemediateResult {
             policy_id: policy.id.clone(),
             success: true,
-            message: format!("Service {} stopped and disabled successfully", service_name),
-            reboot_required: policy.post_reboot_required,
-        })
-    } else {
-        log::error!(
-            "[policy:{}] Remediate failure: failed to stop/disable service {}",
+            message: format!("Service {} does not exist (already compliant)", service_name),
+            reboot_required: false,
+        });
+    }
+
+    // STEP 2: Save snapshot BEFORE modification for rollback support
+    let db_path = nogap_core::snapshot::get_snapshot_db_path();
+    let db_path_str = db_path.to_str().unwrap_or_default();
+    if let Err(e) = nogap_core::remediation_tracker::save_service_snapshot_by_path(
+        db_path_str,
+        &policy.id,
+        service_name,
+        current_state.exists,
+        current_state.status.as_deref(),
+        current_state.start_type.as_deref(),
+    ) {
+        log::warn!(
+            "[policy:{}] Failed to save service snapshot (rollback may not work): {}",
             policy.id,
-            service_name
+            e
         );
-        Ok(RemediateResult {
+        // Continue with remediation even if snapshot fails
+    } else {
+        log::info!(
+            "[policy:{}] Saved service snapshot: Status={:?}, StartType={:?}",
+            policy.id,
+            current_state.status,
+            current_state.start_type
+        );
+    }
+
+    // STEP 3: Stop and disable the service using PowerShell
+    if let Err(e) = windows_service::disable_service(service_name) {
+        log::error!(
+            "[policy:{}] Remediate failure: {}",
+            policy.id,
+            e
+        );
+        return Ok(RemediateResult {
             policy_id: policy.id.clone(),
             success: false,
-            message: format!(
-                "Failed to stop/disable service {}. May require administrator privileges.",
-                service_name
-            ),
+            message: e,
             reboot_required: false,
-        })
+        });
     }
+
+    log::info!(
+        "[policy:{}] Remediate success: service {} stopped and disabled",
+        policy.id,
+        service_name
+    );
+    Ok(RemediateResult {
+        policy_id: policy.id.clone(),
+        success: true,
+        message: format!(
+            "Service {} stopped and disabled successfully (previous: Status={}, StartType={})",
+            service_name,
+            current_state.status.as_deref().unwrap_or("Unknown"),
+            current_state.start_type.as_deref().unwrap_or("Unknown")
+        ),
+        reboot_required: policy.post_reboot_required,
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -1828,6 +2549,305 @@ fn remediate_ssh_config(policy: &FullPolicy) -> Result<RemediateResult, String> 
     })
 }
 
+// ============================================================================
+// WINDOWS ADVANCED AUDIT POLICY REMEDIATION
+// ============================================================================
+
+/// Remediate a Windows Advanced Audit Policy subcategory
+/// Uses auditpol.exe to set the audit policy to the desired state
+#[cfg(target_os = "windows")]
+fn remediate_audit_policy(policy: &FullPolicy) -> Result<RemediateResult, String> {
+    use nogap_core::platforms::windows::auditpol::{AuditpolExecutor, RealAuditpolExecutor};
+
+    log::info!(
+        "[policy:{}] Remediate start: remediate_type=audit_policy_set",
+        policy.id
+    );
+
+    // Validate required field: policy_name (the audit subcategory)
+    let subcategory = policy.policy_name.as_ref().ok_or_else(|| {
+        format!(
+            "Policy {} with remediate_type 'audit_policy_set' requires 'policy_name' field",
+            policy.id
+        )
+    })?;
+
+    // Parse set_state (or fall back to expected_state) to get target success/failure settings
+    let (target_success, target_failure) = parse_audit_policy_set_state(policy)?;
+
+    let executor = RealAuditpolExecutor;
+
+    // Get current state for rollback support (store before modification)
+    let previous_state = executor.get_audit_policy(subcategory).ok();
+    if let Some(ref prev) = previous_state {
+        log::info!(
+            "[policy:{}] Previous state: Success={}, Failure={}",
+            policy.id,
+            prev.success,
+            prev.failure
+        );
+        
+        // Save to snapshot database for rollback
+        if let Ok(conn) = nogap_core::snapshot::init_db() {
+            let state_json = serde_json::json!({
+                "type": "audit_policy",
+                "subcategory": subcategory,
+                "success": prev.success,
+                "failure": prev.failure
+            });
+            if let Ok(state_str) = serde_json::to_string(&state_json) {
+                if let Err(e) = nogap_core::snapshot::save_rollback(&conn, &policy.id, &state_str) {
+                    log::warn!("[policy:{}] Failed to save rollback point: {}", policy.id, e);
+                } else {
+                    log::info!("[policy:{}] ✅ Saved rollback point", policy.id);
+                }
+            }
+        }
+    }
+
+    // Apply the new audit policy settings using auditpol.exe
+    match executor.set_audit_policy(subcategory, target_success, target_failure) {
+        Ok(()) => {
+            log::info!(
+                "[policy:{}] Remediate success: audit_policy '{}' set to Success={}, Failure={}",
+                policy.id,
+                subcategory,
+                target_success,
+                target_failure
+            );
+            Ok(RemediateResult {
+                policy_id: policy.id.clone(),
+                success: true,
+                message: format!(
+                    "Audit policy '{}' set successfully (Success: {}, Failure: {})",
+                    subcategory, target_success, target_failure
+                ),
+                reboot_required: false,
+            })
+        }
+        Err(e) => {
+            log::error!(
+                "[policy:{}] Remediate failed: {}",
+                policy.id,
+                e
+            );
+            Ok(RemediateResult {
+                policy_id: policy.id.clone(),
+                success: false,
+                message: format!("Failed to set audit policy '{}': {}", subcategory, e),
+                reboot_required: false,
+            })
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn remediate_audit_policy(policy: &FullPolicy) -> Result<RemediateResult, String> {
+    Ok(RemediateResult {
+        policy_id: policy.id.clone(),
+        success: false,
+        message: "Windows audit policy remediation only supported on Windows".to_string(),
+        reboot_required: false,
+    })
+}
+
+// ============================================================================
+// GPO (GROUP POLICY OBJECT) REMEDIATION FUNCTIONS
+// ============================================================================
+
+/// Remediate a GPO policy by setting its underlying registry representation
+/// Creates missing registry paths and tracks key creation for rollback
+#[cfg(target_os = "windows")]
+fn remediate_gpo(policy: &FullPolicy) -> Result<RemediateResult, String> {
+    log::info!(
+        "[policy:{}] Remediate start: remediate_type=gpo_set",
+        policy.id
+    );
+
+    // Ensure admin privileges
+    if let Err(e) = privilege::ensure_admin() {
+        return Ok(RemediateResult {
+            policy_id: policy.id.clone(),
+            success: false,
+            message: format!("Administrator privileges required: {}", e),
+            reboot_required: false,
+        });
+    }
+
+    let gpo_config = policy.gpo.as_ref()
+        .ok_or_else(|| format!("Policy {} has remediate_type=gpo_set but no gpo configuration block", policy.id))?;
+
+    let set_value = policy.set_value.as_ref()
+        .ok_or_else(|| format!("Policy {} has no set_value for remediation", policy.id))?;
+
+    // Get database path for snapshot storage
+    let db_path = nogap_core::snapshot::get_snapshot_db_path();
+    let db_path_str = db_path.to_str()
+        .ok_or_else(|| "Invalid database path".to_string())?;
+
+    // Perform the remediation using the GPO module
+    match windows_gpo::remediate_gpo_value(
+        &policy.id,
+        &gpo_config.path,
+        &gpo_config.value_name,
+        set_value,
+        db_path_str,
+    ) {
+        Ok(()) => {
+            log::info!(
+                "[policy:{}] Remediate success: GPO value set",
+                policy.id
+            );
+            Ok(RemediateResult {
+                policy_id: policy.id.clone(),
+                success: true,
+                message: format!("Successfully set GPO policy '{}\\{}'", 
+                    gpo_config.path, gpo_config.value_name),
+                reboot_required: policy.post_reboot_required,
+            })
+        }
+        Err(e) => {
+            log::error!(
+                "[policy:{}] Remediate failed: {}",
+                policy.id,
+                e
+            );
+            Ok(RemediateResult {
+                policy_id: policy.id.clone(),
+                success: false,
+                message: format!("Failed to set GPO policy: {}", e),
+                reboot_required: false,
+            })
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn remediate_gpo(policy: &FullPolicy) -> Result<RemediateResult, String> {
+    Ok(RemediateResult {
+        policy_id: policy.id.clone(),
+        success: false,
+        message: "GPO remediation only supported on Windows".to_string(),
+        reboot_required: false,
+    })
+}
+
+/// Remediate User Rights Assignment (Windows only)
+#[cfg(target_os = "windows")]
+fn remediate_user_rights(policy: &FullPolicy) -> Result<RemediateResult, String> {
+    let config = policy.user_rights.as_ref().ok_or_else(|| {
+        "Policy missing user_rights configuration".to_string()
+    })?;
+    
+    // Check if domain-joined (add warning if so)
+    let domain_warning = if windows_user_rights::is_domain_joined() {
+        "\n[WARNING] This machine is domain-joined. User Rights may be overwritten by Group Policy."
+    } else {
+        ""
+    };
+    
+    // Convert mode string to UserRightsMode enum
+    let mode = match config.mode.to_lowercase().as_str() {
+        "exact" => windows_user_rights::UserRightsMode::Exact,
+        "mustinclude" | "must_include" => windows_user_rights::UserRightsMode::MustInclude,
+        "mustexclude" | "must_exclude" => windows_user_rights::UserRightsMode::MustExclude,
+        "onlyallow" | "only_allow" => windows_user_rights::UserRightsMode::OnlyAllow,
+        _ => windows_user_rights::UserRightsMode::Exact,
+    };
+    
+    // Perform remediation - the function handles SID resolution internally
+    // and returns (old_sids, new_sids)
+    match windows_user_rights::remediate_user_rights(&config.privilege, &config.principals, mode) {
+        Ok((old_sids, new_sids)) => {
+            // Save snapshot before modification for rollback support
+            let old_sids_str = if old_sids.is_empty() {
+                None
+            } else {
+                Some(old_sids.join(","))
+            };
+            
+            // Get database path
+            let db_path = nogap_core::snapshot::get_snapshot_db_path();
+            let db_path_str = db_path.to_str()
+                .ok_or_else(|| "Invalid database path".to_string())?;
+            if let Err(e) = nogap_core::remediation_tracker::save_user_rights_snapshot_by_path(
+                db_path_str,
+                &policy.id,
+                &config.privilege,
+                old_sids_str.as_deref(),
+            ) {
+                log::warn!("Failed to save user rights snapshot: {}", e);
+            }
+            
+            Ok(RemediateResult {
+                policy_id: policy.id.clone(),
+                success: true,
+                message: format!(
+                    "User Rights '{}' set to {} principals{}",
+                    config.privilege,
+                    new_sids.len(),
+                    domain_warning
+                ),
+                reboot_required: false,
+            })
+        },
+        Err(e) => Ok(RemediateResult {
+            policy_id: policy.id.clone(),
+            success: false,
+            message: format!("Failed to remediate user rights: {}", e),
+            reboot_required: false,
+        }),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn remediate_user_rights(policy: &FullPolicy) -> Result<RemediateResult, String> {
+    Ok(RemediateResult {
+        policy_id: policy.id.clone(),
+        success: false,
+        message: "User Rights remediation only supported on Windows".to_string(),
+        reboot_required: false,
+    })
+}
+
+/// Parse set_state (or expected_state) for audit_policy remediation
+/// Returns (success: bool, failure: bool) - both are required for remediation
+fn parse_audit_policy_set_state(policy: &FullPolicy) -> Result<(bool, bool), String> {
+    // Try set_state first (audit_policy-specific), then set_value, then fall back to expected_state
+    if let Some(set_state) = &policy.set_state {
+        let success = set_state
+            .get("success")
+            .and_then(|v: &serde_yaml::Value| v.as_bool())
+            .unwrap_or(false);
+        let failure = set_state
+            .get("failure")
+            .and_then(|v: &serde_yaml::Value| v.as_bool())
+            .unwrap_or(false);
+        return Ok((success, failure));
+    }
+    
+    // Try set_value (general remediation field)
+    if let Some(set_value) = &policy.set_value {
+        let success = set_value
+            .get("success")
+            .and_then(|v: &serde_yaml::Value| v.as_bool())
+            .unwrap_or(false);
+        let failure = set_value
+            .get("failure")
+            .and_then(|v: &serde_yaml::Value| v.as_bool())
+            .unwrap_or(false);
+        return Ok((success, failure));
+    }
+
+    // Fall back to expected_state
+    let (expected_success, expected_failure) = parse_audit_policy_expected_state(policy)?;
+
+    Ok((
+        expected_success.unwrap_or(false),
+        expected_failure.unwrap_or(false),
+    ))
+}
+
 // ========== CSV IMPORT COMMANDS ==========
 
 /// Detect USB-B devices and find CSV reports
@@ -1969,11 +2989,11 @@ fn cmd_get_risk_report(app_handle: tauri::AppHandle) -> Result<RiskReportRespons
     
     let core_results: Vec<nogap_core::engine::AuditResult> = audit_results
         .iter()
-        .map(|r| nogap_core::engine::AuditResult {
-            policy_id: r.policy_id.clone(),
-            passed: r.compliant,
-            message: r.message.clone(),
-        })
+        .map(|r| nogap_core::engine::AuditResult::new(
+            r.policy_id.clone(),
+            r.compliant,
+            r.message.clone(),
+        ))
         .collect();
     
     // Calculate risk scores using core library
@@ -2047,11 +3067,11 @@ fn cmd_detect_drift(app_handle: tauri::AppHandle) -> Result<DriftReportResponse,
     
     let core_results: Vec<nogap_core::engine::AuditResult> = current_results
         .iter()
-        .map(|r| nogap_core::engine::AuditResult {
-            policy_id: r.policy_id.clone(),
-            passed: r.compliant,
-            message: r.message.clone(),
-        })
+        .map(|r| nogap_core::engine::AuditResult::new(
+            r.policy_id.clone(),
+            r.compliant,
+            r.message.clone(),
+        ))
         .collect();
     
     // Initialize drift detection database
@@ -2792,11 +3812,11 @@ fn cmd_generate_remediation_plan(app_handle: tauri::AppHandle) -> Result<Planner
     let current_audit: Vec<nogap_core::engine::AuditResult> = sensor_report
         .audit_results
         .iter()
-        .map(|r| nogap_core::engine::AuditResult {
-            policy_id: r.policy_id.clone(),
-            passed: r.compliant,
-            message: r.message.clone(),
-        })
+        .map(|r| nogap_core::engine::AuditResult::new(
+            r.policy_id.clone(),
+            r.compliant,
+            r.message.clone(),
+        ))
         .collect();
     
     // Calculate risk scores

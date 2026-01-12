@@ -1,0 +1,23 @@
+- id: "TEST.REGISTRY.NEW_SCHEMA"
+  title: "Test registry new schema"
+  description: "Test policy with new registry schema"
+  platform: "windows"
+  severity: "high"
+  reversible: true
+
+  check_type: "registry"
+  
+  registry:
+    path: "HKLM\\SOFTWARE\\Test"
+    value_name: "TestValue"
+    value_type: "STRING"
+
+  expected_state:
+    operator: "eq"
+    value: "TestData"
+
+  remediate_type: "registry_set"
+  set_value: "TestData"
+
+  post_reboot_required: false
+  reference: "Test › Registry Schema"

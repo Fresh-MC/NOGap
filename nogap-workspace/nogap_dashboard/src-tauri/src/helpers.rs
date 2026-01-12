@@ -3,12 +3,38 @@
 
 use serde_yaml::Value as YamlValue;
 
-/// Compare two values using the specified operator
+/// Known disallowed aliases for administrative accounts
+/// These are case-insensitive matches that should fail security policies
+const ADMIN_ALIASES: &[&str] = &[
+    "administrator",
+    "admin",
+    "admins",
+    "root",
+    "superuser",
+    "sysadmin",
+    "sa",
+];
+
+/// Known disallowed aliases for guest accounts
+const GUEST_ALIASES: &[&str] = &[
+    "guest",
+    "guests",
+    "gast",
+    "invitado",
+];
+
+/// Check if a value matches any of the disallowed aliases (case-insensitive)
+fn matches_disallowed_alias(value: &str, aliases: &[&str]) -> bool {
+    let value_lower = value.to_lowercase();
+    aliases.iter().any(|&alias| value_lower == alias)
+}
+
+/// Compare two values using the specified operator with semantic validation
 ///
 /// # Arguments
 /// * `actual` - The actual value retrieved from the system
 /// * `expected` - The expected value from the policy
-/// * `operator` - The comparison operator (eq, ne, gte, lte, gt, lt)
+/// * `operator` - The comparison operator (eq, ne, gte, lte, gt, lt, ne_semantic)
 ///
 /// # Returns
 /// * `Ok(true)` if the comparison passes
@@ -23,12 +49,54 @@ pub fn compare_with_operator(
     match operator {
         "eq" => compare_values(actual, expected, ComparisonOp::Equal),
         "ne" => compare_values(actual, expected, ComparisonOp::NotEqual),
+        "ne_semantic" => compare_values_semantic(actual, expected, SemanticCheck::AdminRename),
         "gte" => compare_values(actual, expected, ComparisonOp::GreaterThanOrEqual),
         "lte" => compare_values(actual, expected, ComparisonOp::LessThanOrEqual),
         "gt" => compare_values(actual, expected, ComparisonOp::GreaterThan),
         "lt" => compare_values(actual, expected, ComparisonOp::LessThan),
         _ => Err(format!("Unsupported operator: {}", operator)),
     }
+}
+
+/// Semantic check types for security validation
+#[derive(Debug, Clone, Copy)]
+enum SemanticCheck {
+    AdminRename,
+    GuestRename,
+}
+
+/// Perform semantic comparison for security-critical string values
+/// This enforces case-insensitive matching and alias checking
+fn compare_values_semantic(
+    actual: &YamlValue,
+    expected: &YamlValue,
+    check_type: SemanticCheck,
+) -> Result<bool, String> {
+    let actual_str = value_to_string(actual);
+    let expected_str = value_to_string(expected);
+    
+    // First check: case-insensitive exact match
+    if actual_str.eq_ignore_ascii_case(&expected_str) {
+        return Ok(false); // NOT compliant - matches disallowed value
+    }
+    
+    // Second check: disallowed aliases based on context
+    let aliases = match check_type {
+        SemanticCheck::AdminRename => ADMIN_ALIASES,
+        SemanticCheck::GuestRename => GUEST_ALIASES,
+    };
+    
+    if matches_disallowed_alias(&actual_str, aliases) {
+        log::warn!(
+            "[SEMANTIC] Value '{}' matches disallowed alias for {:?}",
+            actual_str,
+            check_type
+        );
+        return Ok(false); // NOT compliant - matches disallowed alias
+    }
+    
+    // Compliant - doesn't match expected or any aliases
+    Ok(true)
 }
 
 /// Comparison operators enum

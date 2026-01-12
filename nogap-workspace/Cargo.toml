@@ -5,3 +5,6 @@ members = [
     "nogap_dashboard/src-tauri",
 ]
 resolver = "2"
+
+[workspace.metadata]
+default-members = ["nogap_dashboard/src-tauri"]

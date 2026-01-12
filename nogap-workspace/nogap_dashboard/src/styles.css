@@ -435,6 +435,42 @@ select:focus {
   color: white;
 }
 
+/* New remediation indicator badges */
+.badge-created-by-remediation {
+  background-color: #7c3aed;
+  color: white;
+  text-transform: none;
+  font-size: 0.7rem;
+}
+
+.badge-rollback-available {
+  background-color: #0891b2;
+  color: white;
+  text-transform: none;
+  font-size: 0.7rem;
+}
+
+/* Detail badges in modal */
+.detail-badge {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.detail-badge.badge-created-by-remediation {
+  background-color: rgba(124, 58, 237, 0.15);
+  border-left: 4px solid #7c3aed;
+  color: #c4b5fd;
+}
+
+.detail-badge.badge-rollback-available {
+  background-color: rgba(8, 145, 178, 0.15);
+  border-left: 4px solid #0891b2;
+  color: #67e8f9;
+}
+
 .severity-critical {
   background-color: var(--danger);
   color: white;

@@ -12,6 +12,7 @@ pub enum PrivilegeError {
     #[error("Not running with administrative privileges")]
     NotElevated,
     #[error("Platform error: {0}")]
+    #[allow(dead_code)]
     Other(String),
 }
 

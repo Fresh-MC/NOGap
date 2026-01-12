@@ -1078,15 +1078,15 @@
   severity: "high"
   reversible: true
 
-  check_type: "user_right"
-  policy_name: "SeRestorePrivilege"
+  check_type: "user_rights"
+  user_rights:
+    privilege: "SeRestorePrivilege"
+    principals:
+      - "Administrators"
+      - "Backup Operators"
+    mode: "exact"
 
-  expected_state:
-    operator: "equals"
-    value: ["Administrators", "Backup Operators"]
-
-  remediate_type: "user_right_set"
-  set_value: ["Administrators", "Backup Operators"]
+  remediate_type: "user_rights_set"
   post_reboot_required: false
   reference: "User Rights › Restore Files"
 
@@ -1098,15 +1098,16 @@
   severity: "medium"
   reversible: true
 
-  check_type: "user_right"
-  policy_name: "SeShutdownPrivilege"
+  check_type: "user_rights"
+  user_rights:
+    privilege: "SeShutdownPrivilege"
+    principals:
+      - "Administrators"
+      - "Backup Operators"
+      - "Users"
+    mode: "exact"
 
-  expected_state:
-    operator: "equals"
-    value: ["Administrators", "Backup Operators", "Users"]
-
-  remediate_type: "user_right_set"
-  set_value: ["Administrators", "Backup Operators", "Users"]
+  remediate_type: "user_rights_set"
   post_reboot_required: false
   reference: "User Rights › Shutdown System"
 
@@ -1118,15 +1119,13 @@
   severity: "high"
   reversible: true
 
-  check_type: "user_right"
-  policy_name: "SeSyncAgentPrivilege"
+  check_type: "user_rights"
+  user_rights:
+    privilege: "SeSyncAgentPrivilege"
+    principals: []
+    mode: "exact"
 
-  expected_state:
-    operator: "equals"
-    value: []
-
-  remediate_type: "user_right_set"
-  set_value: []
+  remediate_type: "user_rights_set"
   post_reboot_required: false
   reference: "User Rights › Sync Directory Service"
 
@@ -1138,15 +1137,14 @@
   severity: "high"
   reversible: true
 
-  check_type: "user_right"
-  policy_name: "SeTakeOwnershipPrivilege"
+  check_type: "user_rights"
+  user_rights:
+    privilege: "SeTakeOwnershipPrivilege"
+    principals:
+      - "Administrators"
+    mode: "exact"
 
-  expected_state:
-    operator: "equals"
-    value: ["Administrators"]
-
-  remediate_type: "user_right_set"
-  set_value: ["Administrators"]
+  remediate_type: "user_rights_set"
   post_reboot_required: false
   reference: "User Rights › Take Ownership"
 
@@ -1173,7 +1171,7 @@
 
   remediate_type: "registry_set"
   set_value: 1
-  post_reboot_required: false
+  post_reboot_required: true
   reference: "Audit Policy › Force Subcategory"
 
 
@@ -1486,24 +1484,6 @@
 
 #------------------------------------------------- SERVICES POLICIES -----------------------------------------------------------#
 
-- id: "WIN.SERVICE.<CATEGORY>.<SERVICE_NAME>"
-  title: "<Human readable title>"
-  description: "<Why this service is disabled>"
-  platform: "windows"
-  severity: "<low|medium|high>"
-  reversible: true
-
-  check_type: "service_status"
-  service_name: "<ActualServiceName>"
-  expected_state: "stopped_disabled"
-
-  remediate_type: "service_disable"
-  remediate_params:
-    stop: true
-    disable: true
-
-  post_reboot_required: false
-  reference: "<Category › Service Hardening>"
 
 - id: "WIN.SERVICE.BLUETOOTH.BTAG"
   title: "Disable Bluetooth Audio Gateway Service"
@@ -1671,14 +1651,14 @@
   severity: "medium"
   reversible: true
 
-  check_type: "registry"
+  check_type: "registry_multi"
 
   registry:
     path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile\\Logging"
     value_type: "DWORD"
 
   expected_state:
-    composite:
+    all:
       - value_name: "LogDroppedPackets"
         operator: "eq"
         value: 1
@@ -1728,7 +1708,7 @@
   severity: "high"
   reversible: true
 
-  check_type: "registry"
+  check_type: "registry_multi"
   registry:
     path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile"
     value_type: "DWORD"
@@ -1761,7 +1741,7 @@
   severity: "medium"
   reversible: true
 
-  check_type: "registry"
+  check_type: "registry_multi"
   registry:
     path: "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile\\Logging"
     value_type: "DWORD"

@@ -295,6 +295,19 @@ function renderPolicyCard(policy) {
   const statusClass = audit ? (audit.compliant ? 'compliant' : 'non-compliant') : 'pending';
   const statusText = audit ? (audit.compliant ? '✓ Compliant' : '✗ Non-Compliant') : '⦿ Pending';
   const severityClass = `severity-${policy.severity.toLowerCase()}`;
+  
+  // Check if this policy's state was created by remediation
+  const createdByRemediation = audit && audit.created_by_remediation === true;
+  const rollbackAvailable = audit && audit.rollback_available === true;
+  
+  // Build badges array
+  let extraBadges = '';
+  if (createdByRemediation && audit.compliant) {
+    extraBadges += `<span class="badge badge-created-by-remediation" title="This key/path was created by NoGap remediation">📝 Created by remediation</span>`;
+  }
+  if (rollbackAvailable) {
+    extraBadges += `<span class="badge badge-rollback-available" title="Rollback available to restore previous state">↩ Rollback available</span>`;
+  }
 
   return `
     <div class="policy-card ${statusClass}">
@@ -307,6 +320,7 @@ function renderPolicyCard(policy) {
           <span class="badge badge-platform">${policy.platform}</span>
           <span class="badge ${severityClass}">${policy.severity}</span>
           <span class="badge badge-status ${statusClass}">${statusText}</span>
+          ${extraBadges}
         </div>
       </div>
       <p class="policy-description">${policy.description}</p>
@@ -463,6 +477,19 @@ function showPolicyDetails(policyId) {
   const modalBody = document.getElementById("modal-body");
 
   modalTitle.textContent = policy.title;
+  
+  // Check for created_by_remediation indicator
+  const createdByRemediation = audit && audit.created_by_remediation === true;
+  const rollbackAvailable = audit && audit.rollback_available === true;
+  
+  let statusBadges = '';
+  if (createdByRemediation && audit.compliant) {
+    statusBadges += `<div class="detail-badge badge-created-by-remediation">📝 Created by remediation - This setting was introduced by NoGap</div>`;
+  }
+  if (rollbackAvailable) {
+    statusBadges += `<div class="detail-badge badge-rollback-available">↩ Rollback available - Previous state can be restored</div>`;
+  }
+  
   modalBody.innerHTML = `
     <div class="policy-details">
       <div class="detail-row"><strong>ID:</strong> ${policy.id}</div>
@@ -472,6 +499,7 @@ function showPolicyDetails(policyId) {
       ${audit ? `
         <div class="detail-row"><strong>Status:</strong> ${audit.compliant ? 'Compliant ✓' : 'Non-Compliant ✗'}</div>
         <div class="detail-row"><strong>Message:</strong> ${audit.message}</div>
+        ${statusBadges}
       ` : '<div class="detail-row"><strong>Status:</strong> Not audited yet</div>'}
       <div id="rollback-result" class="rollback-result"></div>
     </div>

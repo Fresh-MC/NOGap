@@ -31,6 +31,10 @@ pub mod sensor_scheduler;
 // Human approval mandatory
 pub mod planner;
 
+// Remediation State Tracking
+// Tracks remediation snapshots for rollback support
+pub mod remediation_tracker;
+
 // Legacy API functions (preserved for backward compatibility)
 pub fn audit_system() -> String {
     "NoGap Audit: System scan complete. No vulnerabilities detected.".to_string()

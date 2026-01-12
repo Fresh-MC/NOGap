@@ -8,11 +8,60 @@ use serde::{Serialize, Deserialize};
 use serde_json::Value;
 use std::error::Error;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Compliance state for audit results
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ComplianceState {
+    #[default]
+    Compliant,
+    NonCompliant,
+    Remediated,
+    RollbackAvailable,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct AuditResult {
+    #[serde(default)]
     pub policy_id: String,
+    /// Use `passed` for backward compatibility (maps to compliant)
+    #[serde(default)]
     pub passed: bool,
+    #[serde(default)]
     pub message: String,
+    #[serde(default)]
+    pub state: Option<ComplianceState>,
+    #[serde(default)]
+    pub rollback_available: bool,
+}
+
+impl AuditResult {
+    /// Create a new AuditResult
+    pub fn new(policy_id: impl Into<String>, passed: bool, message: impl Into<String>) -> Self {
+        let state = if passed {
+            ComplianceState::Compliant
+        } else {
+            ComplianceState::NonCompliant
+        };
+        Self {
+            policy_id: policy_id.into(),
+            passed,
+            message: message.into(),
+            state: Some(state),
+            rollback_available: false,
+        }
+    }
+
+    /// Create an error audit result
+    pub fn error(policy_id: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            policy_id: policy_id.into(),
+            passed: false,
+            message: message.into(),
+            state: Some(ComplianceState::Error),
+            rollback_available: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -103,11 +152,11 @@ pub fn audit(policies: &[Policy]) -> Result<Vec<AuditResult>, Box<dyn Error>> {
                 #[cfg(target_os = "windows")]
                 {
                     let platform_result = windows::audit_policy(policy)?;
-                    AuditResult {
-                        policy_id: platform_result.policy_id,
-                        passed: platform_result.passed,
-                        message: platform_result.message,
-                    }
+                    AuditResult::new(
+                        platform_result.policy_id,
+                        platform_result.passed,
+                        platform_result.message,
+                    )
                 }
                 #[cfg(not(target_os = "windows"))]
                 {
@@ -122,11 +171,11 @@ pub fn audit(policies: &[Policy]) -> Result<Vec<AuditResult>, Box<dyn Error>> {
                 #[cfg(not(target_os = "windows"))]
                 {
                     let platform_result = linux::audit_policy(policy)?;
-                    AuditResult {
-                        policy_id: platform_result.policy_id,
-                        passed: platform_result.passed,
-                        message: platform_result.message,
-                    }
+                    AuditResult::new(
+                        platform_result.policy_id,
+                        platform_result.passed,
+                        platform_result.message,
+                    )
                 }
                 #[cfg(target_os = "windows")]
                 {
@@ -232,6 +281,126 @@ pub fn remediate(
 /// Default implementation of PolicyStateProvider
 pub struct DefaultPolicyStateProvider;
 
+impl PolicyStateProvider for DefaultPolicyStateProvider {
+    fn export_state(&self, policy: &Policy) -> Result<Value, Box<dyn Error>> {
+        // Export based on check_type or remediate_type
+        match policy.check_type.as_str() {
+            "registry" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let target_path = policy.target_path.as_ref()
+                        .ok_or("Missing target_path for registry check")?;
+                    let value_name = policy.value_name.as_ref()
+                        .ok_or("Missing value_name for registry check")?;
+                    platform_helpers::export_registry_state(target_path, value_name)
+                }
+                #[cfg(not(target_os = "windows"))]
+                Err("Registry operations not supported on this platform".into())
+            }
+            "local_policy" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let policy_name = policy.policy_name.as_ref()
+                        .ok_or("Missing policy_name for local_policy check")?;
+                    platform_helpers::export_secedit_state(policy_name)
+                }
+                #[cfg(not(target_os = "windows"))]
+                Err("Local policy operations not supported on this platform".into())
+            }
+            "audit_policy" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let policy_name = policy.policy_name.as_ref()
+                        .ok_or("Missing policy_name for audit_policy check")?;
+                    platform_helpers::export_audit_policy_state(policy_name)
+                }
+                #[cfg(not(target_os = "windows"))]
+                Err("Audit policy operations not supported on this platform".into())
+            }
+            "service" => {
+                let service_name = policy.service_name.as_ref()
+                    .ok_or("Missing service_name for service check")?;
+                platform_helpers::export_service_state(service_name)
+            }
+            "sysctl" => {
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let target_path = policy.target_path.as_ref()
+                        .ok_or("Missing target_path for sysctl check")?;
+                    platform_helpers::export_sysctl_state(target_path)
+                }
+                #[cfg(target_os = "windows")]
+                Err("Sysctl operations not supported on this platform".into())
+            }
+            "file_permissions" | "file_content" => {
+                let target_path = policy.target_path.as_ref()
+                    .ok_or("Missing target_path for file check")?;
+                platform_helpers::export_file_state(target_path, &policy.check_type)
+            }
+            _ => Err(format!("Unsupported check_type for state export: {}", policy.check_type).into())
+        }
+    }
+
+    fn apply_state(&self, policy: &Policy, state: Value) -> Result<(), Box<dyn Error>> {
+        // Apply state based on check_type
+        match policy.check_type.as_str() {
+            "registry" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let target_path = policy.target_path.as_ref()
+                        .ok_or("Missing target_path for registry check")?;
+                    let value_name = policy.value_name.as_ref()
+                        .ok_or("Missing value_name for registry check")?;
+                    platform_helpers::apply_registry_state(target_path, value_name, &state)
+                }
+                #[cfg(not(target_os = "windows"))]
+                Err("Registry operations not supported on this platform".into())
+            }
+            "local_policy" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let policy_name = policy.policy_name.as_ref()
+                        .ok_or("Missing policy_name for local_policy check")?;
+                    platform_helpers::apply_secedit_state(policy_name, &state)
+                }
+                #[cfg(not(target_os = "windows"))]
+                Err("Local policy operations not supported on this platform".into())
+            }
+            "audit_policy" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let policy_name = policy.policy_name.as_ref()
+                        .ok_or("Missing policy_name for audit_policy check")?;
+                    platform_helpers::apply_audit_policy_state(policy_name, &state)
+                }
+                #[cfg(not(target_os = "windows"))]
+                Err("Audit policy operations not supported on this platform".into())
+            }
+            "service" => {
+                let service_name = policy.service_name.as_ref()
+                    .ok_or("Missing service_name for service check")?;
+                platform_helpers::apply_service_state(service_name, &state)
+            }
+            "sysctl" => {
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let target_path = policy.target_path.as_ref()
+                        .ok_or("Missing target_path for sysctl check")?;
+                    platform_helpers::apply_sysctl_state(target_path, &state)
+                }
+                #[cfg(target_os = "windows")]
+                Err("Sysctl operations not supported on this platform".into())
+            }
+            "file_permissions" | "file_content" => {
+                let target_path = policy.target_path.as_ref()
+                    .ok_or("Missing target_path for file check")?;
+                platform_helpers::apply_file_state(target_path, &policy.check_type, &state)
+            }
+            _ => Err(format!("Unsupported check_type for state apply: {}", policy.check_type).into())
+        }
+    }
+}
+
 // Platform state export/apply helpers (minimal implementations)
 #[cfg(target_os = "windows")]
 mod platform_helpers {
@@ -281,6 +450,33 @@ mod platform_helpers {
         executor.configure_security_policy(&updated_cfg)
     }
     
+    pub fn export_audit_policy_state(subcategory: &str) -> Result<Value, Box<dyn Error>> {
+        use crate::platforms::windows::auditpol::{AuditpolExecutor, RealAuditpolExecutor};
+        let executor = RealAuditpolExecutor;
+        
+        let state = executor.get_audit_policy(subcategory)?;
+        Ok(serde_json::json!({
+            "type": "audit_policy",
+            "subcategory": subcategory,
+            "success": state.success,
+            "failure": state.failure
+        }))
+    }
+    
+    pub fn apply_audit_policy_state(subcategory: &str, state: &Value) -> Result<(), Box<dyn Error>> {
+        use crate::platforms::windows::auditpol::{AuditpolExecutor, RealAuditpolExecutor};
+        let executor = RealAuditpolExecutor;
+        
+        let success = state.get("success")
+            .and_then(|v| v.as_bool())
+            .ok_or("Missing 'success' in audit_policy state")?;
+        let failure = state.get("failure")
+            .and_then(|v| v.as_bool())
+            .ok_or("Missing 'failure' in audit_policy state")?;
+        
+        executor.set_audit_policy(subcategory, success, failure)
+    }
+    
     pub fn export_service_state(_service_name: &str) -> Result<Value, Box<dyn Error>> {
         // Stub: Return mock state
         Ok(serde_json::json!({
@@ -292,6 +488,46 @@ mod platform_helpers {
     pub fn apply_service_state(_service_name: &str, _state: &Value) -> Result<(), Box<dyn Error>> {
         // Stub: In production, this would call service control functions
         Ok(())
+    }
+    
+    pub fn export_file_state(target_file: &str, check_type: &str) -> Result<Value, Box<dyn Error>> {
+        match check_type {
+            "file_permissions" => {
+                // Stub: Return mock permissions
+                Ok(serde_json::json!({
+                    "type": "file_permissions",
+                    "file": target_file,
+                    "permissions": "644"
+                }))
+            }
+            "file_content" => {
+                // Read actual file content
+                let content = std::fs::read_to_string(target_file)?;
+                Ok(serde_json::json!({
+                    "type": "file_content",
+                    "file": target_file,
+                    "content": content
+                }))
+            }
+            _ => Err(format!("Unsupported file check type: {}", check_type).into())
+        }
+    }
+    
+    pub fn apply_file_state(target_file: &str, check_type: &str, state: &Value) -> Result<(), Box<dyn Error>> {
+        match check_type {
+            "file_permissions" => {
+                // Stub: In production, this would call icacls or similar
+                Ok(())
+            }
+            "file_content" => {
+                let content = state.get("content")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Missing 'content' in state")?;
+                std::fs::write(target_file, content)?;
+                Ok(())
+            }
+            _ => Err(format!("Unsupported file check type: {}", check_type).into())
+        }
     }
 }
 
@@ -366,182 +602,6 @@ mod platform_helpers {
     }
 }
 
-impl PolicyStateProvider for DefaultPolicyStateProvider {
-    fn export_state(&self, policy: &Policy) -> Result<Value, Box<dyn Error>> {
-        match policy.check_type.as_str() {
-            // Handle both new "registry" and legacy "registry_key" check types
-            "registry" | "registry_key" => {
-                #[cfg(target_os = "windows")]
-                {
-                    let target_path = policy.target_path.as_ref()
-                        .ok_or("target_path required for registry check")?;
-                    let value_name = policy.value_name.as_ref()
-                        .ok_or("value_name required for registry check")?;
-                    
-                    platform_helpers::export_registry_state(target_path, value_name)
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    Ok(serde_json::json!({"error": "registry checks only supported on Windows"}))
-                }
-            }
-            "local_policy" => {
-                #[cfg(target_os = "windows")]
-                {
-                    let policy_name = policy.policy_name.as_ref()
-                        .ok_or("policy_name required for local_policy")?;
-                    
-                    platform_helpers::export_secedit_state(policy_name)
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    Ok(serde_json::json!({"error": "local_policy only supported on Windows"}))
-                }
-            }
-            "service_status" => {
-                let service_name = policy.service_name.as_ref()
-                    .ok_or("service_name required for service_status")?;
-                
-                #[cfg(target_os = "windows")]
-                {
-                    platform_helpers::export_service_state(service_name)
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    platform_helpers::export_service_state(service_name)
-                }
-            }
-            "sysctl_key" => {
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let key = policy.key.as_ref()
-                        .ok_or("key required for sysctl_key")?;
-                    
-                    platform_helpers::export_sysctl_state(key)
-                }
-                #[cfg(target_os = "windows")]
-                {
-                    Ok(serde_json::json!({"error": "sysctl_key only supported on Linux"}))
-                }
-            }
-            "file_content" | "file_permissions" => {
-                let _target_file = policy.target_file.as_ref()
-                    .ok_or("target_file required for file check")?;
-                
-                #[cfg(not(target_os = "windows"))]
-                {
-                    platform_helpers::export_file_state(_target_file, policy.check_type.as_str())
-                }
-                #[cfg(target_os = "windows")]
-                {
-                    Ok(serde_json::json!({"error": "file checks on Windows not implemented"}))
-                }
-            }
-            // GPO check type - delegated to platform dispatcher for actual audit
-            "gpo" => {
-                #[cfg(target_os = "windows")]
-                {
-                    Ok(serde_json::json!({"error": "GPO state export not implemented"}))
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    Ok(serde_json::json!({"error": "gpo only supported on Windows"}))
-                }
-            }
-            _ => Ok(serde_json::json!({"error": format!("Unsupported check_type: {}", policy.check_type)})),
-        }
-    }
-
-    fn apply_state(&self, policy: &Policy, state: Value) -> Result<(), Box<dyn Error>> {
-        // Check for error state
-        if let Some(error) = state.get("error") {
-            return Err(format!("Cannot apply error state: {}", error).into());
-        }
-
-        match policy.check_type.as_str() {
-            // Handle both new "registry" and legacy "registry_key" check types
-            "registry" | "registry_key" => {
-                #[cfg(target_os = "windows")]
-                {
-                    let target_path = policy.target_path.as_ref()
-                        .ok_or("target_path required for registry check")?;
-                    let value_name = policy.value_name.as_ref()
-                        .ok_or("value_name required for registry check")?;
-                    
-                    platform_helpers::apply_registry_state(target_path, value_name, &state)
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    Err("registry checks only supported on Windows".into())
-                }
-            }
-            "local_policy" => {
-                #[cfg(target_os = "windows")]
-                {
-                    let policy_name = policy.policy_name.as_ref()
-                        .ok_or("policy_name required for local_policy")?;
-                    
-                    platform_helpers::apply_secedit_state(policy_name, &state)
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    Err("local_policy only supported on Windows".into())
-                }
-            }
-            "service_status" => {
-                let service_name = policy.service_name.as_ref()
-                    .ok_or("service_name required for service_status")?;
-                
-                #[cfg(target_os = "windows")]
-                {
-                    platform_helpers::apply_service_state(service_name, &state)
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    platform_helpers::apply_service_state(service_name, &state)
-                }
-            }
-            "sysctl_key" => {
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let key = policy.key.as_ref()
-                        .ok_or("key required for sysctl_key")?;
-                    
-                    platform_helpers::apply_sysctl_state(key, &state)
-                }
-                #[cfg(target_os = "windows")]
-                {
-                    Err("sysctl_key only supported on Linux".into())
-                }
-            }
-            "file_content" | "file_permissions" => {
-                let _target_file = policy.target_file.as_ref()
-                    .ok_or("target_file required for file check")?;
-                
-                #[cfg(not(target_os = "windows"))]
-                {
-                    platform_helpers::apply_file_state(_target_file, policy.check_type.as_str(), &state)
-                }
-                #[cfg(target_os = "windows")]
-                {
-                    Err("file checks on Windows not implemented".into())
-                }
-            }
-            // GPO check type - delegated to platform dispatcher for actual remediation
-            "gpo" => {
-                #[cfg(target_os = "windows")]
-                {
-                    Err("GPO state apply not implemented - use remediate() directly".into())
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    Err("gpo only supported on Windows".into())
-                }
-            }
-            _ => Err(format!("Unsupported check_type: {}", policy.check_type).into()),
-        }
-    }
-}
 
 /// Rollback a policy to its previous state
 ///

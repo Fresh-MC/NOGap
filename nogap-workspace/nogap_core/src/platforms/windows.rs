@@ -1,7 +1,9 @@
 use crate::types::Policy;
 use std::error::Error;
 
+pub mod auditpol;
 pub mod secedit;
+use auditpol::AuditpolExecutor;
 use secedit::SeceditExecutor;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +51,14 @@ pub fn audit_policy(policy: &Policy) -> Result<AuditResult, Box<dyn Error>> {
         "gpo" => {
             audit_gpo_generic(policy)
         }
+        // Windows Advanced Audit Policy - uses auditpol.exe
+        "audit_policy" => {
+            #[cfg(target_os = "windows")]
+            let executor = auditpol::RealAuditpolExecutor;
+            #[cfg(not(target_os = "windows"))]
+            let executor = auditpol::MockAuditpolExecutor::new();
+            audit_audit_policy(policy, &executor)
+        }
         _ => Err(format!(
             "Unsupported check_type for Windows platform: {} (policy: {})",
             policy.check_type, policy.id
@@ -93,6 +103,14 @@ pub fn remediate_policy(policy: &Policy) -> Result<RemediateResult, Box<dyn Erro
         // GPO remediation - requires Group Policy cmdlets
         "gpo" => {
             remediate_gpo_generic(policy)
+        }
+        // Windows Advanced Audit Policy - uses auditpol.exe
+        "audit_policy" => {
+            #[cfg(target_os = "windows")]
+            let executor = auditpol::RealAuditpolExecutor;
+            #[cfg(not(target_os = "windows"))]
+            let executor = auditpol::MockAuditpolExecutor::new();
+            remediate_audit_policy(policy, &executor)
         }
         _ => Err(format!(
             "Unsupported check_type for Windows platform: {} (policy: {})",
@@ -2233,6 +2251,214 @@ pub fn remediate_remote_registry_disabled<S: ServiceManager>(
     service_manager: &S,
 ) -> Result<RemediateResult, Box<dyn Error>> {
     remediate_service_disable(policy, service_manager)
+}
+
+// ========== WINDOWS ADVANCED AUDIT POLICY (auditpol.exe) ==========
+
+/// Audit a Windows Advanced Audit Policy subcategory
+///
+/// Queries the current audit settings using `auditpol /get /subcategory:"<name>"`
+/// and compares against the expected_state.
+///
+/// # Expected State Format
+/// The expected_state should be a YAML map with `success` and/or `failure` keys:
+/// ```yaml
+/// expected_state:
+///   success: true
+///   failure: true
+/// ```
+///
+/// # Returns
+/// - COMPLIANT if current settings match expected_state
+/// - NON_COMPLIANT if settings differ
+/// - ERROR if subcategory not found or auditpol fails
+pub fn audit_audit_policy<E: AuditpolExecutor>(
+    policy: &Policy,
+    executor: &E,
+) -> Result<AuditResult, Box<dyn Error>> {
+    // Validate required field: policy_name (the audit subcategory)
+    let subcategory = policy.policy_name.as_ref().ok_or_else(|| {
+        format!(
+            "Policy {} with check_type 'audit_policy' requires 'policy_name' field (audit subcategory)",
+            policy.id
+        )
+    })?;
+
+    // Parse expected_state to get expected success/failure settings
+    let (expected_success, expected_failure) = parse_expected_audit_state(policy)?;
+
+    // Query current audit policy state
+    let current_state = match executor.get_audit_policy(subcategory) {
+        Ok(state) => state,
+        Err(e) => {
+            return Ok(AuditResult {
+                policy_id: policy.id.clone(),
+                passed: false,
+                message: format!("Failed to query audit policy '{}': {}", subcategory, e),
+            });
+        }
+    };
+
+    // Compare current state against expected state
+    let success_match = expected_success.map_or(true, |exp| exp == current_state.success);
+    let failure_match = expected_failure.map_or(true, |exp| exp == current_state.failure);
+    let compliant = success_match && failure_match;
+
+    let message = if compliant {
+        format!(
+            "Audit policy '{}' is compliant (Success: {}, Failure: {})",
+            subcategory, current_state.success, current_state.failure
+        )
+    } else {
+        let mut diff_parts = Vec::new();
+        if !success_match {
+            diff_parts.push(format!(
+                "Success: expected={}, actual={}",
+                expected_success.unwrap_or(false),
+                current_state.success
+            ));
+        }
+        if !failure_match {
+            diff_parts.push(format!(
+                "Failure: expected={}, actual={}",
+                expected_failure.unwrap_or(false),
+                current_state.failure
+            ));
+        }
+        format!(
+            "Audit policy '{}' is non-compliant: {}",
+            subcategory,
+            diff_parts.join("; ")
+        )
+    };
+
+    Ok(AuditResult {
+        policy_id: policy.id.clone(),
+        passed: compliant,
+        message,
+    })
+}
+
+/// Remediate a Windows Advanced Audit Policy subcategory
+///
+/// Sets the audit policy using `auditpol /set /subcategory:"<name>" /success:enable|disable /failure:enable|disable`
+///
+/// # Set State Format
+/// The set_state (or expected_state if set_state is absent) should be a YAML map:
+/// ```yaml
+/// set_state:
+///   success: true
+///   failure: true
+/// ```
+///
+/// # Returns
+/// - Success if auditpol /set succeeds
+/// - Failed with error message if it fails
+pub fn remediate_audit_policy<E: AuditpolExecutor>(
+    policy: &Policy,
+    executor: &E,
+) -> Result<RemediateResult, Box<dyn Error>> {
+    // Validate required field: policy_name (the audit subcategory)
+    let subcategory = policy.policy_name.as_ref().ok_or_else(|| {
+        format!(
+            "Policy {} with remediate_type 'audit_policy_set' requires 'policy_name' field",
+            policy.id
+        )
+    })?;
+
+    // Parse set_state (or fall back to expected_state) to get target success/failure settings
+    let (target_success, target_failure) = parse_set_audit_state(policy)?;
+
+    // Get current state for rollback support (store before modification)
+    let previous_state = executor.get_audit_policy(subcategory).ok();
+
+    // Apply the new audit policy settings
+    match executor.set_audit_policy(subcategory, target_success, target_failure) {
+        Ok(()) => {
+            let msg = format!(
+                "Audit policy '{}' set successfully (Success: {}, Failure: {})",
+                subcategory, target_success, target_failure
+            );
+
+            // Log previous state for rollback reference
+            if let Some(prev) = previous_state {
+                log::info!(
+                    "[AUDIT_POLICY] Previous state for '{}': Success={}, Failure={}",
+                    subcategory,
+                    prev.success,
+                    prev.failure
+                );
+            }
+
+            Ok(RemediateResult::Success(msg))
+        }
+        Err(e) => Ok(RemediateResult::Failed(format!(
+            "Failed to set audit policy '{}': {}",
+            subcategory, e
+        ))),
+    }
+}
+
+/// Parse expected_state for audit_policy check
+/// Returns (Option<success>, Option<failure>)
+fn parse_expected_audit_state(policy: &Policy) -> Result<(Option<bool>, Option<bool>), Box<dyn Error>> {
+    use crate::types::ExpectedState;
+
+    let expected_state = policy.expected_state.as_ref().ok_or_else(|| {
+        format!(
+            "Policy {} with check_type 'audit_policy' requires 'expected_state' with success/failure",
+            policy.id
+        )
+    })?;
+
+    match expected_state {
+        ExpectedState::Map { operator: _, value } => {
+            // Handle Map variant - extract from value
+            let success = value.get("success").and_then(|v| v.as_bool());
+            let failure = value.get("failure").and_then(|v| v.as_bool());
+
+            if success.is_none() && failure.is_none() {
+                return Err(format!(
+                    "Policy {} expected_state must contain 'success' and/or 'failure' boolean fields",
+                    policy.id
+                ).into());
+            }
+
+            Ok((success, failure))
+        }
+        ExpectedState::String(_) => {
+            // String variant not supported for audit_policy
+            Err(format!(
+                "Policy {} expected_state must be a map with 'success' and 'failure' fields, not a string",
+                policy.id
+            ).into())
+        }
+    }
+}
+
+/// Parse set_state (or expected_state) for audit_policy remediation
+/// Returns (success: bool, failure: bool) - both required for remediation
+fn parse_set_audit_state(policy: &Policy) -> Result<(bool, bool), Box<dyn Error>> {
+    // Try set_value first (remediation-specific), then fall back to expected_state
+    if let Some(set_value) = &policy.set_value {
+        let success = set_value
+            .get("success")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let failure = set_value
+            .get("failure")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        return Ok((success, failure));
+    }
+
+    // Fall back to expected_state
+    let (expected_success, expected_failure) = parse_expected_audit_state(policy)?;
+
+    Ok((
+        expected_success.unwrap_or(false),
+        expected_failure.unwrap_or(false),
+    ))
 }
 
 #[cfg(test)]

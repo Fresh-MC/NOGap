@@ -73,7 +73,7 @@ pub struct RollbackState {
 }
 
 /// Returns the absolute path to the snapshot database
-fn get_snapshot_db_path() -> PathBuf {
+pub fn get_snapshot_db_path() -> PathBuf {
     // Try to use app data directory first (recommended for user data)
     #[cfg(target_os = "windows")]
     {
@@ -117,7 +117,9 @@ fn get_snapshot_db_path() -> PathBuf {
 /// Initializes the snapshot database with required schema
 pub fn init_db() -> Result<Connection> {
     let db_path = get_snapshot_db_path();
-    let conn = Connection::open(db_path)?;
+    let conn = Connection::open(&db_path)?;
+    
+    // Create snapshots table
     conn.execute(
         "CREATE TABLE IF NOT EXISTS snapshots (
             id INTEGER PRIMARY KEY,
@@ -129,7 +131,11 @@ pub fn init_db() -> Result<Connection> {
         )",
         [],
     )?;
-    println!("✅ Snapshot engine initialized");
+    
+    // Initialize remediation tracking schema
+    crate::remediation_tracker::init_remediation_schema(&conn)?;
+    
+    println!("✅ Snapshot and remediation tracking initialized");
     Ok(conn)
 }
 
